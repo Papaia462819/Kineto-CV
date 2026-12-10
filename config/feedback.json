@@ -1,8 +1,9 @@
 {
   "settings": {
-    "hold_s": 0.7,
-    "repeat_s": 6.0,
-    "gap_s": 3.0
+    "hold_s": 0.5,
+    "repeat_s": 4.0,
+    "gap_s": 2.0,
+    "rep_needed": 1
   },
   "general": [
     {
@@ -16,6 +17,10 @@
       "id": "tired",
       "kind": "fatigue",
       "threshold": 0.6,
+      "after_reps": 7,
+      "except": [
+        4
+      ],
       "priority": 3,
       "message": "Dacă obosești, ia o pauză."
     }
@@ -28,15 +33,15 @@
         "measure": "shoulder",
         "stat": "peak",
         "bad": "low",
-        "percentile": 5,
+        "threshold": 140.0,
+        "hand_set": true,
+        "keep": true,
         "priority": 3,
         "message": "Ridică brațele mai sus, deasupra capului.",
-        "threshold": 144.53,
-        "calibrated_on": 248,
         "fires_percent": {
-          "slab (<30)": 29,
-          "mediu": 0,
-          "bun (>=40)": 2
+          "slab (<30)": 43,
+          "mediu": 10,
+          "bun (>=40)": 10
         },
         "enabled": true
       },
@@ -46,15 +51,15 @@
         "measure": "elbow",
         "stat": "peak",
         "bad": "low",
-        "percentile": 5,
+        "threshold": 138.0,
+        "hand_set": true,
+        "keep": true,
         "priority": 2,
         "message": "Ține coatele întinse.",
-        "threshold": 141.89,
-        "calibrated_on": 248,
         "fires_percent": {
           "slab (<30)": 43,
           "mediu": 0,
-          "bun (>=40)": 7
+          "bun (>=40)": 10
         },
         "enabled": true
       },
@@ -70,9 +75,9 @@
         "threshold": 19.67,
         "calibrated_on": 248,
         "fires_percent": {
-          "slab (<30)": 0,
-          "mediu": 30,
-          "bun (>=40)": 5
+          "slab (<30)": 14,
+          "mediu": 40,
+          "bun (>=40)": 14
         },
         "enabled": false
       },
@@ -84,7 +89,7 @@
         "percentile": 95,
         "priority": 1,
         "message": "Ține spatele drept, nu te lăsa pe spate.",
-        "threshold": 76.61,
+        "threshold": 76.71,
         "calibrated_on": 42,
         "fires_percent": {
           "slab (<30)": 0,
@@ -106,112 +111,57 @@
         "fires_percent": {
           "slab (<30)": 0,
           "mediu": 0,
-          "bun (>=40)": 0
+          "bun (>=40)": 2
         },
         "enabled": true
       }
     ],
     "2": [
       {
-        "id": "tilt_more",
+        "id": "arms_straight",
         "kind": "rep",
-        "measure": "tilt",
-        "stat": "both_sides",
-        "relative": true,
-        "bad": "low",
-        "percentile": 5,
-        "priority": 3,
-        "message": "Înclină-te mai mult.",
-        "threshold": 7.3,
-        "calibrated_on": 116,
-        "fires_percent": {
-          "slab (<30)": 31,
-          "mediu": 0,
-          "bun (>=40)": 7
-        },
-        "enabled": true
-      },
-      {
-        "id": "tilt_even",
-        "kind": "rep",
-        "measure": "tilt",
-        "stat": "sides_diff",
-        "relative": true,
-        "bad": "high",
-        "percentile": 95,
-        "priority": 2,
-        "message": "Înclină-te la fel de mult în ambele părți.",
-        "threshold": 18.68,
-        "calibrated_on": 116,
-        "fires_percent": {
-          "slab (<30)": 8,
-          "mediu": 10,
-          "bun (>=40)": 3
-        },
-        "enabled": false
-      },
-      {
-        "id": "arms_up",
-        "kind": "rep",
-        "measure": "shoulder",
+        "measure": "elbow",
         "stat": "min",
         "bad": "low",
-        "percentile": 5,
+        "threshold": 140.0,
+        "hand_set": true,
+        "keep": true,
         "priority": 2,
-        "message": "Ține brațele sus.",
-        "threshold": 22.73,
-        "calibrated_on": 145,
+        "message": "Ține brațele întinse deasupra capului.",
         "fires_percent": {
-          "slab (<30)": 0,
-          "mediu": 0,
-          "bun (>=40)": 3
+          "slab (<30)": 100,
+          "mediu": 60,
+          "bun (>=40)": 76
         },
-        "enabled": false
+        "enabled": true
       },
       {
         "id": "hips_still",
-        "kind": "hold",
-        "measure": "pelvis_shift",
-        "relative": true,
-        "percentile": 95,
+        "kind": "rep",
+        "measure": "pelvis_x",
+        "over": "shoulder_x",
+        "stat": "range_ratio",
+        "bad": "high",
+        "threshold": 0.9,
+        "hand_set": true,
+        "keep": true,
         "priority": 1,
-        "message": "Ține șoldurile nemișcate.",
-        "threshold": 12.21,
-        "calibrated_on": 29,
+        "message": "Ține șoldurile pe loc.",
         "fires_percent": {
-          "slab (<30)": 23,
-          "mediu": 10,
-          "bun (>=40)": 3
+          "slab (<30)": 31,
+          "mediu": 60,
+          "bun (>=40)": 21
         },
         "enabled": true
-      },
-      {
-        "id": "tilt_sideways",
-        "kind": "hold",
-        "measure": "lean",
-        "relative": true,
-        "percentile": 95,
-        "priority": 1,
-        "message": "Înclină-te lateral, nu în față.",
-        "threshold": 65.0,
-        "calibrated_on": 29,
-        "fires_percent": {
-          "slab (<30)": 0,
-          "mediu": 0,
-          "bun (>=40)": 3
-        },
-        "enabled": false
       },
       {
         "id": "too_fast",
         "kind": "too_fast",
-        "percentile": 5,
-        "max_threshold": 0.6,
         "priority": 2,
         "keep": true,
         "message": "Mișcă-te mai încet, controlat.",
-        "threshold": 0.6,
-        "calibrated_on": 145,
+        "threshold": 1.0,
+        "hand_set": true,
         "fires_percent": {
           "slab (<30)": 0,
           "mediu": 0,
@@ -236,7 +186,7 @@
         "fires_percent": {
           "slab (<30)": 0,
           "mediu": 15,
-          "bun (>=40)": 3
+          "bun (>=40)": 18
         },
         "enabled": false
       },
@@ -248,7 +198,7 @@
         "percentile": 95,
         "priority": 1,
         "message": "Rotește doar trunchiul, ține bazinul pe loc.",
-        "threshold": 94.86,
+        "threshold": 112.92,
         "calibrated_on": 34,
         "fires_percent": {
           "slab (<30)": 0,
@@ -261,17 +211,17 @@
         "id": "arms_shoulder_height",
         "kind": "rep",
         "measure": "wrist_height",
-        "stat": "min",
+        "stat": "median",
         "bad": "low",
-        "percentile": 5,
+        "threshold": -14.0,
+        "hand_set": true,
+        "keep": true,
         "priority": 2,
         "message": "Ține brațele la nivelul umerilor.",
-        "threshold": -25.34,
-        "calibrated_on": 260,
         "fires_percent": {
-          "slab (<30)": 50,
+          "slab (<30)": 67,
           "mediu": 23,
-          "bun (>=40)": 3
+          "bun (>=40)": 24
         },
         "enabled": true
       },
@@ -288,25 +238,23 @@
         "calibrated_on": 260,
         "fires_percent": {
           "slab (<30)": 0,
-          "mediu": 0,
-          "bun (>=40)": 3
+          "mediu": 8,
+          "bun (>=40)": 26
         },
         "enabled": false
       },
       {
         "id": "too_fast",
         "kind": "too_fast",
-        "percentile": 5,
-        "max_threshold": 0.6,
         "priority": 2,
         "keep": true,
         "message": "Mișcă-te mai încet, controlat.",
-        "threshold": 0.17,
-        "calibrated_on": 260,
+        "threshold": 0.7,
+        "hand_set": true,
         "fires_percent": {
           "slab (<30)": 0,
-          "mediu": 8,
-          "bun (>=40)": 6
+          "mediu": 15,
+          "bun (>=40)": 24
         },
         "enabled": true
       }
@@ -324,9 +272,9 @@
         "threshold": 1.37,
         "calibrated_on": 265,
         "fires_percent": {
-          "slab (<30)": 0,
-          "mediu": 0,
-          "bun (>=40)": 8
+          "slab (<30)": 8,
+          "mediu": 6,
+          "bun (>=40)": 35
         },
         "enabled": false
       },
@@ -338,12 +286,31 @@
         "percentile": 95,
         "priority": 1,
         "message": "Ține umerii nemișcați, rotește doar bazinul.",
-        "threshold": 13.28,
+        "threshold": 14.04,
         "calibrated_on": 26,
         "fires_percent": {
           "slab (<30)": 46,
-          "mediu": 31,
-          "bun (>=40)": 8
+          "mediu": 38,
+          "bun (>=40)": 4
+        },
+        "enabled": true
+      },
+      {
+        "id": "shoulders_sway",
+        "kind": "rep",
+        "measure": "shoulder_x",
+        "over": "pelvis_x",
+        "stat": "range_ratio",
+        "bad": "high",
+        "threshold": 0.85,
+        "hand_set": true,
+        "keep": true,
+        "priority": 1,
+        "message": "Nu te legăna din umeri, mișcă doar bazinul.",
+        "fires_percent": {
+          "slab (<30)": 62,
+          "mediu": 19,
+          "bun (>=40)": 19
         },
         "enabled": true
       },
@@ -359,7 +326,7 @@
         "calibrated_on": 265,
         "fires_percent": {
           "slab (<30)": 0,
-          "mediu": 6,
+          "mediu": 0,
           "bun (>=40)": 0
         },
         "enabled": true
@@ -370,18 +337,20 @@
         "id": "squat_deeper",
         "kind": "rep",
         "measure": "knee",
-        "stat": "peak",
+        "stat": "range",
         "bad": "low",
-        "percentile": 5,
+        "threshold": 70.0,
+        "hand_set": true,
+        "once": true,
+        "relapse": "tired",
+        "rep_needed": 2,
         "priority": 3,
         "keep": true,
-        "message": "Coboară puțin mai mult.",
-        "threshold": 32.16,
-        "calibrated_on": 168,
+        "message": "Încearcă să cobori mai jos.",
         "fires_percent": {
-          "slab (<30)": 0,
-          "mediu": 0,
-          "bun (>=40)": 0
+          "slab (<30)": 76,
+          "mediu": 62,
+          "bun (>=40)": 80
         },
         "enabled": true
       },
@@ -393,15 +362,16 @@
         "bad": "high",
         "percentile": 95,
         "priority": 2,
-        "message": "Sprijină-te egal pe ambele picioare.",
+        "keep": false,
+        "message": "Îndoaie ambii genunchi la fel.",
         "threshold": 18.32,
         "calibrated_on": 168,
         "fires_percent": {
-          "slab (<30)": 24,
+          "slab (<30)": 29,
           "mediu": 8,
-          "bun (>=40)": 7
+          "bun (>=40)": 17
         },
-        "enabled": true
+        "enabled": false
       },
       {
         "id": "knees_out",
@@ -415,9 +385,9 @@
         "threshold": 0.9,
         "calibrated_on": 168,
         "fires_percent": {
-          "slab (<30)": 12,
+          "slab (<30)": 18,
           "mediu": 8,
-          "bun (>=40)": 3
+          "bun (>=40)": 20
         },
         "enabled": false
       },
@@ -435,7 +405,7 @@
         "fires_percent": {
           "slab (<30)": 0,
           "mediu": 8,
-          "bun (>=40)": 3
+          "bun (>=40)": 17
         },
         "enabled": false
       },
@@ -448,30 +418,30 @@
         "bad": "high",
         "percentile": 95,
         "priority": 1,
+        "keep": false,
         "message": "Ține spatele cât mai drept.",
         "threshold": 27.79,
         "calibrated_on": 168,
         "fires_percent": {
-          "slab (<30)": 12,
-          "mediu": 15,
-          "bun (>=40)": 3
+          "slab (<30)": 35,
+          "mediu": 23,
+          "bun (>=40)": 20
         },
         "enabled": false
       },
       {
         "id": "too_fast",
         "kind": "too_fast",
-        "percentile": 5,
-        "max_threshold": 0.6,
         "priority": 2,
         "keep": true,
-        "message": "Mișcă-te mai încet, controlat.",
-        "threshold": 0.5,
-        "calibrated_on": 168,
+        "message": "Coboară mai încet, controlat.",
+        "threshold": 150.0,
+        "stat": "speed",
+        "hand_set": true,
         "fires_percent": {
           "slab (<30)": 0,
           "mediu": 0,
-          "bun (>=40)": 7
+          "bun (>=40)": 0
         },
         "enabled": true
       }

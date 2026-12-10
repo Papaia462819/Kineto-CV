@@ -126,11 +126,13 @@ class MockRepository {
             Row(20, 1, 32.0, 9, 126.0, null),
             Row(19, 2, 33.5, 10, 27.0, "Înclinările sunt corecte, dar mai lente ar fi mai bine: 2–3 secunde pe fiecare parte."),
             Row(17, 5, 29.0, 7, 68.0, null),
+            Row(15, 3, 30.0, 10, 95.0, null),
             Row(13, 1, 35.0, 10, 133.0, "Amplitudine bună. Păstrează trunchiul drept, fără să te lași pe spate."),
             Row(12, 2, 36.0, 10, 29.0, null),
             Row(10, 5, 31.5, 8, 74.0, null),
             Row(6, 1, 38.0, 10, 139.0, null),
             Row(5, 2, 39.5, 10, 31.0, "Foarte bine! Șoldurile au rămas pe loc toată sesiunea."),
+            Row(4, 3, 35.0, 11, 105.0, null),
             Row(3, 5, 34.0, 8, 79.0, null),
             Row(1, 1, 41.5, 10, 146.0, "Cea mai bună sesiune de până acum. Continuăm la fel."),
         )
@@ -171,8 +173,8 @@ class MockRepository {
         fun round(x: Double) = Math.round(x * 100) / 100.0
         val quality = ((r.score - 26) / 16).coerceIn(0.0, 1.0)
         val tempo = if (r.exercise == 2) 2.1 else 1.3
-        val compensation = if (r.exercise == 5) 18.0 else 7.0
-        val asymmetry = mapOf(1 to 22.0, 5 to 13.0)[r.exercise]
+        val compensation = 7.0
+        val asymmetry = mapOf(1 to 22.0)[r.exercise]
         return List(r.reps) { k ->
             val late = k.toDouble() / maxOf(1, r.reps - 1) // 0 la prima repetare, 1 la ultima
             val tired = (1 - quality) * late
@@ -183,6 +185,16 @@ class MockRepository {
                 jerk = round(Math.pow(10.0, 3.3 - 0.5 * quality + 0.3 * tired + noise(0.08))),
                 compensation = round((compensation * (1.3 - 0.5 * quality) * (1 + 0.5 * tired) + noise(1.0)).coerceAtLeast(0.5)),
                 asymmetry = asymmetry?.let { round((it * (1.2 - 0.4 * quality) + noise(3.0)).coerceAtLeast(0.5)) },
+                sideLean = when (r.exercise) { // grade, + = stânga; obosit: se lasă/înclină mai mult spre o parte
+                    1 -> round(6 + noise(5.0) + 10 * tired)
+                    2 -> round(noise(4.0) - 12 * tired)
+                    5 -> round(noise(3.0) - 14 * tired)
+                    else -> null
+                },
+                // Rotația trunchiului: obosit, mâinile cad și rotația spre dreapta scade.
+                armHeight = if (r.exercise == 3) round(-6 - 14 * tired + noise(2.0)) else null,
+                turnLeft = if (r.exercise == 3) round(r.rom / 2 + noise(6.0)) else null,
+                turnRight = if (r.exercise == 3) round(r.rom / 2 * (1 - 0.4 * tired) + noise(6.0)) else null,
             )
         }
     }
@@ -210,8 +222,9 @@ class MockRepository {
         // Mesaje reale din config/feedback.json, ca exemplu de observații spuse în timpul exercițiului.
         val FEEDBACK = mapOf(
             1 to listOf("Ține coatele întinse.", "Ridică ambele brațe la fel de sus."),
-            2 to listOf("Mișcă-te mai încet, controlat.", "Înclină-te la fel de mult în ambele părți."),
-            5 to listOf("Coboară puțin mai mult.", "Ține spatele cât mai drept."),
+            2 to listOf("Ține șoldurile pe loc.", "Ține brațele întinse deasupra capului."),
+            3 to listOf("Ține brațele la nivelul umerilor.", "Mișcă-te mai încet, controlat."),
+            5 to listOf("Încearcă să cobori mai jos.", "Îndoaie ambii genunchi la fel."),
         )
     }
 }

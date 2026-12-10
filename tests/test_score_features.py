@@ -52,6 +52,82 @@ def test_repetition_details_without_reps_or_symmetry():
     assert len(details) == 3 and all(d["asymmetry"] is None for d in details)
 
 
+def test_exercise_4_chart_shows_shoulder_movement_but_model_keeps_its_column():
+    table = angles_with_reps([12] * 4)
+    table["trunk_tilt"] = table["shoulder_mean"]  # repetările exercițiului 4 se numără din trunk_tilt
+    table["shoulder_rotation"] = 0.0  # umerii stau pe loc...
+    table["trunk_rotation"] = table["shoulder_mean"]  # ...iar umerii față de bazin se schimbă cu rotația bazinului
+    details = repetition_details(table, exercise=4, fps=FPS)
+    summary = repetition_summary(table, exercise=4, fps=FPS)
+    assert len(details) == 4 and all(d["compensation"] == 0 for d in details)  # graficul: nicio compensare
+    assert summary["rep__compensation"] > 5  # modelul: aceeași coloană ca la antrenare
+
+
+def test_exercise_3_chart_has_no_compensation_but_model_keeps_its_column():
+    table = angles_with_reps([60] * 4)
+    table["shoulder_rotation"] = table["shoulder_mean"]  # repetările exercițiului 3 se numără din rotația umerilor
+    table["pelvis_rotation"] = 0.5 * table["shoulder_mean"]  # bazinul se rotește odată cu umerii, ca pe cameră
+    details = repetition_details(table, exercise=3, fps=FPS)
+    summary = repetition_summary(table, exercise=3, fps=FPS)
+    assert len(details) == 4 and all(d["compensation"] is None for d in details)  # graficul: lipsește
+    assert summary["rep__compensation"] > 10  # modelul: aceeași coloană ca la antrenare
+
+
+def test_exercise_5_chart_shows_forward_lean_and_which_leg_but_no_knee_difference():
+    table = angles_with_reps([100] * 4)
+    table["knee_flexion_mean"] = table["shoulder_mean"]  # repetările exercițiului 5 se numără din genunchi
+    table["knee_flexion_L"], table["knee_flexion_R"] = table["shoulder_mean"], 0.8 * table["shoulder_mean"]
+    table["trunk_lean"] = 0.3 * table["shoulder_mean"]  # trunchiul se apleacă în față...
+    depth = (table["shoulder_mean"] - 20) / 100  # 0 în picioare, 1 jos
+    table["trunk_tilt"] = 3.0 - 20 * depth  # ...și jos se înclină 20° spre dreapta (stă puțin strâmb și în picioare)
+    table.loc[: len(table) // 2, "trunk_tilt"] = 3.0 + 12 * depth  # primele repetări: 12° spre stânga
+    details = repetition_details(table, exercise=5, fps=FPS)
+    summary = repetition_summary(table, exercise=5, fps=FPS)
+    assert len(details) == 4
+    assert all(d["compensation"] > 10 and d["asymmetry"] is None for d in details)  # graficul: aplecarea, fără genunchi
+    assert [d["side_lean"] for d in details] == pytest.approx([12, 12, -20, -20], rel=0.15)  # + stânga, − dreapta
+    assert summary["rep__compensation"] > 10 and summary["rep__asymmetry"] > 10  # modelul: coloanele de la antrenare
+    pelvis = angles_with_reps([12] * 3)
+    pelvis["trunk_tilt"] = pelvis["shoulder_mean"]  # exercițiul 4 numără din trunk_tilt și n-are grafic stânga–dreapta
+    assert all(d["side_lean"] is None for d in repetition_details(pelvis, exercise=4, fps=FPS))
+
+
+def test_exercise_1_chart_shows_which_arm_went_higher():
+    table = angles_with_reps([100] * 3)
+    table["shoulder_R"] = 20 + 0.8 * (table["shoulder_mean"] - 20)  # brațul drept urcă doar 80°
+    details = repetition_details(table, exercise=1, fps=FPS)
+    assert [d["side_lean"] for d in details] == pytest.approx([20, 20, 20], rel=0.1)  # stângul, cu ~20° mai mult
+    assert all(d["asymmetry"] is None for d in details)  # graficul fără semn nu se mai arată
+    assert repetition_summary(table, exercise=1, fps=FPS)["rep__asymmetry"] == pytest.approx(20, rel=0.1)  # modelul
+
+
+def test_exercise_2_chart_shows_which_side_you_tilted_more():
+    table = angles_with_reps([1] * 4, period_s=3.0)
+    t = np.arange(len(table)) / FPS
+    phase = np.sin(2 * np.pi * (t - 1.0) / 3.0) * (t >= 1.0)  # stânga, apoi dreapta, după o secundă în picioare
+    left, right = np.where(t < 7.0, 20.0, 12.0), 12.0  # primele repetări: 20° stânga, 12° dreapta; apoi la fel
+    table["trunk_tilt"] = 2.0 + np.where(phase > 0, left, right) * phase  # stă puțin strâmb și în picioare (2°)
+    details = repetition_details(table, exercise=2, fps=FPS)
+    assert len(details) >= 3
+    assert details[0]["side_lean"] == pytest.approx(8, abs=1.5)  # 20 − 12: mai mult spre stânga
+    assert details[-1]["side_lean"] == pytest.approx(0, abs=1.5)
+
+
+def test_exercise_3_chart_shows_arm_height_and_turn_to_each_side():
+    table = angles_with_reps([1] * 4, period_s=3.0)
+    t = np.arange(len(table)) / FPS
+    phase = np.sin(2 * np.pi * (t - 1.0) / 3.0) * (t >= 1.0)  # o secundă de start, apoi stânga–dreapta
+    table["shoulder_rotation"] = 5.0 + np.where(phase > 0, 60.0, 40.0) * phase  # 60° spre stânga, 40° spre dreapta
+    table["wrist_height"] = -10.0 - 2.0 * t  # mâinile coboară încet
+    details = repetition_details(table, exercise=3, fps=FPS)
+    assert len(details) >= 3
+    assert details[0]["turn_left"] == pytest.approx(60, abs=2) and details[0]["turn_right"] == pytest.approx(40, abs=2)
+    heights = [d["arm_height"] for d in details]
+    assert heights == sorted(heights, reverse=True) and heights[-1] < -20  # au căzut în timp
+    assert all(d["compensation"] is None and d["side_lean"] is None for d in details)
+    assert all(d["arm_height"] is None for d in repetition_details(angles_with_reps([100] * 3), exercise=1, fps=FPS))
+
+
 def test_fatigue_sees_shrinking_amplitude():
     row = repetition_summary(angles_with_reps([120, 120, 100, 80, 60, 60]), exercise=1, fps=FPS)
     assert row["rep__count"] == 6

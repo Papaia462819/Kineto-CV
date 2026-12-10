@@ -23,13 +23,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
@@ -78,6 +81,7 @@ import kotlinx.coroutines.withContext
 import ro.kinetocv.app.AppContainer
 import ro.kinetocv.app.data.Api
 import ro.kinetocv.app.data.Session
+import ro.kinetocv.app.data.Settings
 import ro.kinetocv.app.data.userMessage
 import ro.kinetocv.app.pose.Exercise
 import ro.kinetocv.app.pose.Exercises
@@ -122,7 +126,12 @@ enum class Phase { Preview, Recording, Uploading, Failed }
  * Leagă camera, MediaPipe, partea live și înregistrarea. Cadrele vin pe firul MediaPipe;
  * starea pentru ecran se publică pe firul principal (Compose o citește de acolo).
  */
-class RecordController(context: Context, val exercise: Exercise, private val voiceOn: Boolean) : AutoCloseable {
+class RecordController(
+    context: Context,
+    val exercise: Exercise,
+    private val voiceOn: Boolean,
+    countdownS: Int = Settings.DEFAULT_COUNTDOWN_S,
+) : AutoCloseable {
     var phase by mutableStateOf(Phase.Preview)
         private set
     var ui by mutableStateOf(LiveUi())
@@ -131,6 +140,8 @@ class RecordController(context: Context, val exercise: Exercise, private val voi
         private set
     var useFront by mutableStateOf(true)
     var mirrored by mutableStateOf(false)
+    /** Secundele de pregătire dinainte de exercițiu, alese pe ecran (butoanele − și + de lângă Start). */
+    var countdownS by mutableStateOf(countdownS)
 
     private val main = Handler(Looper.getMainLooper())
     val executor = Executors.newSingleThreadExecutor()!!
@@ -161,11 +172,11 @@ class RecordController(context: Context, val exercise: Exercise, private val voi
     fun start() {
         error = null
         summary = emptyMap()
-        live = LiveAnalyzer(exercise, mirrored, rulesJson)
+        live = LiveAnalyzer(exercise, mirrored, rulesJson, countdownS.toDouble())
         recorder = Recorder()
         phase = Phase.Recording
-        ui = ui.copy(reps = 0, seconds = 0.0, banner = null, feedback = null, countdown = LiveAnalyzer.COUNTDOWN_S)
-        say("Stai nemișcat cinci secunde.")
+        ui = ui.copy(reps = 0, seconds = 0.0, banner = null, feedback = null, countdown = countdownS.toDouble())
+        say("Pe poziții.")
     }
 
     fun cancel() {
@@ -273,7 +284,7 @@ fun RecordScreen(app: AppContainer, exerciseId: Int, onBack: () -> Unit, onDone:
     }
 
     val exercise = Exercises.byId(exerciseId)
-    val controller = remember { RecordController(context.applicationContext, exercise, app.voice) }
+    val controller = remember { RecordController(context.applicationContext, exercise, app.voice, app.settings.countdownS) }
     DisposableEffect(Unit) { onDispose { controller.close() } }
     val scope = rememberCoroutineScope()
 
@@ -285,6 +296,10 @@ fun RecordScreen(app: AppContainer, exerciseId: Int, onBack: () -> Unit, onDone:
             Box(Modifier.weight(1f))
             Controls(controller, onBack, onStop = {
                 scope.launch { controller.stopAndUpload(app.api)?.let(onDone) }
+            }, onCountdown = { seconds ->
+                val value = seconds.coerceIn(Settings.MIN_COUNTDOWN_S, Settings.MAX_COUNTDOWN_S)
+                controller.countdownS = value
+                app.settings.countdownS = value // ținut minte pentru data viitoare
             })
         }
         BigMessages(controller)
@@ -350,7 +365,7 @@ private fun BigMessages(controller: RecordController) {
         Box(Modifier.fillMaxSize().background(Color(0x88000000)), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("${kotlin.math.ceil(countdown).toInt()}", color = Color.White, fontSize = 160.sp, fontWeight = FontWeight.Bold)
-                Text("Stai nemișcat", color = Color(0xFFFFE082), fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Text("Pe poziții", color = Color(0xFFFFE082), fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Text("Memorez poziția ta de start", color = Color.White, fontSize = 16.sp)
             }
         }
@@ -407,7 +422,7 @@ private fun LivePanel(controller: RecordController) {
 }
 
 @Composable
-private fun Controls(controller: RecordController, onBack: () -> Unit, onStop: () -> Unit) {
+private fun Controls(controller: RecordController, onBack: () -> Unit, onStop: () -> Unit, onCountdown: (Int) -> Unit) {
     val light = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
     val outline = BorderStroke(1.dp, Color.White.copy(alpha = 0.7f))
     val shape = MaterialTheme.shapes.medium
@@ -424,6 +439,7 @@ private fun Controls(controller: RecordController, onBack: () -> Unit, onStop: (
                         controller.mirrored = !controller.mirrored
                     }
                 }
+                CountdownPicker(controller.countdownS, onCountdown)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = onBack, modifier = tall, colors = light, border = outline, shape = shape) { Text("Înapoi", style = big) }
                     Button(onClick = controller::start, modifier = tall.weight(1f), shape = shape) {
@@ -455,6 +471,27 @@ private fun Controls(controller: RecordController, onBack: () -> Unit, onStop: (
                     Text("Retrimite", style = big)
                 }
             }
+        }
+    }
+}
+
+/**
+ * Câte secunde are pacientul să ajungă în poziție după Start (numărătoarea „Pe poziții”), cu − și + mari,
+ * ca să se poată apăsa ușor înainte de a te îndepărta de telefon.
+ */
+@Composable
+private fun CountdownPicker(seconds: Int, onChange: (Int) -> Unit) {
+    Surface(shape = CircleShape, color = Color(0x99000000), contentColor = Color.White,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f))) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onChange(seconds - 1) }, enabled = seconds > Settings.MIN_COUNTDOWN_S,
+                modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.Remove, "Mai puține secunde", tint = Color.White) }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Timp de pregătire", style = MaterialTheme.typography.labelMedium, color = Color.LightGray)
+                Text("$seconds secunde", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            IconButton(onClick = { onChange(seconds + 1) }, enabled = seconds < Settings.MAX_COUNTDOWN_S,
+                modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.Add, "Mai multe secunde", tint = Color.White) }
         }
     }
 }

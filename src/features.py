@@ -21,9 +21,38 @@ PRIMARY_ANGLE = {1: "shoulder_mean", 2: "trunk_tilt", 3: "shoulder_rotation", 4:
 # Cât trebuie să iasă un vârf deasupra văii ca să conteze ca repetare, în grade.
 REP_PROMINENCE = {1: 25.0, 2: 8.0, 3: 30.0, 4: 5.0, 5: 15.0}
 # Unghiuri care ar trebui să rămână aproape constante; mișcarea lor înseamnă compensare.
+# Atenție la exercițiul 4: trunk_rotation = umerii față de bazin, deci crește odată cu rotația corectă a bazinului
+# (pe KIMORE, corelație 1,00 cu rotația bazinului). Modelul de scor a învățat pe această coloană și o păstrăm,
+# ca să nu-l reantrenăm; în aplicație afișăm însă compensarea adevărată (DISPLAY_COMPENSATION_ANGLE).
 COMPENSATION_ANGLE = {1: "trunk_lean", 2: "trunk_lean", 3: "pelvis_rotation", 4: "trunk_rotation", 5: "trunk_lean"}
+# Ce arată graficul pe repetări: la exercițiul 4, umerii, care ar trebui să stea pe loc cât se rotește bazinul
+# (pe KIMORE, mai multă rotație a umerilor = notă de control mai mică: −0,51 pe Kinect, −0,39 pe MediaPipe).
+# La exercițiul 3 nu arătăm nimic: cu camera în față, bazinul se rotește cam 50–70% cât umerii la toată lumea,
+# iar nicio măsură de compensare (bazin, raport bazin/umeri, aplecare, înclinare) nu are legătură cu nota de control
+# a medicilor, nici pe Kinect, nici pe MediaPipe. O bară mai mare ar însemna doar că rotația a fost mai amplă.
+# La exercițiul 5, aplecarea în față, ca la exercițiul 1: e o greșeală reală la pacienți, chiar dacă depinde de
+# adâncime, pe care camera din față o vede mai slab (pe KIMORE nu se leagă de note: Kinect +0,13, MediaPipe +0,05).
+DISPLAY_COMPENSATION_ANGLE = {**COMPENSATION_ANGLE, 3: None, 4: "shoulder_rotation"}
+# La exercițiul 3 graficul arată în schimb cât de jos au stat mâinile față de umeri (ARM_HEIGHT) și cât te-ai rotit
+# spre fiecare parte (TURN_SIDES), din poziția de start.
+ARM_HEIGHT = {3}
+TURN_SIDES = {3}
+# Graficul stânga–dreapta (o bară pe repetare, în sus = stânga persoanei, în jos = dreapta):
+# 1: care braț a urcat mai mult (amplitudinea brațului stâng minus a celui drept). Pe telefon, de obicei stângul cu
+#    10–20° mai mult; poate fi și poziția camerei.
+# 2 și 5, din înclinarea laterală a trunchiului, care se vede în planul imaginii, unde camera măsoară bine:
+# 2: în ce parte te-ai înclinat mai mult (cât spre stânga minus cât spre dreapta, față de poziția de start).
+#    Pe telefon, la seriile normale, −7…+7°.
+# 5: pe ce picior te-ai lăsat (înclinarea jos, față de cât stătea în picioare). Pe telefon: 1–3° la repetările normale,
+#    15–26° lăsat intenționat pe piciorul drept. În KIMORE aproape nimeni nu se înclină (mediana 2–3°).
+# Graficele doar descriu; pe KIMORE nu se leagă de notele medicilor.
+SIDE_LEAN = {1, 2, 5}
 # Perechea stânga/dreapta pentru simetrie, unde exercițiul o are.
 SYMMETRY_PAIR = {1: ("shoulder_L", "shoulder_R"), 5: ("knee_flexion_L", "knee_flexion_R")}
+# Unde graficul arată simetria fără semn (asymmetry). Nicăieri acum: la exercițiul 1 o arată graficul cu semn (SIDE_LEAN),
+# iar la exercițiul 5 diferența genunchilor e mai ales zgomot pe MediaPipe (cam 9° la sănătoși și la pacienți deopotrivă)
+# și n-a crescut deloc la o sesiune lăsată intenționat pe un picior. Modelul păstrează rep__asymmetry.
+DISPLAY_SYMMETRY = set()
 
 
 def named_joints(points, source="mediapipe", mirrored=False):
@@ -79,6 +108,10 @@ def compute_angles(joints):
     table = pd.DataFrame(table)
     table["shoulder_mean"] = table[["shoulder_L", "shoulder_R"]].mean(axis=1, skipna=False)
     table["knee_flexion_mean"] = table[["knee_flexion_L", "knee_flexion_R"]].mean(axis=1, skipna=False)
+    # Nu e unghi: mâinile față de umeri, pe verticală, în cm (negativ = sub umeri), ca măsura live wrist_height.
+    # Pentru graficul exercițiului 3; modelul nu o folosește (ANGLES din src/execution_features.py).
+    wrists = (joints["wrist_L"] + joints["wrist_R"]) / 2
+    table["wrist_height"] = 100 * (wrists[:, 1] - shoulders[:, 1])
     return table
 
 
@@ -95,9 +128,12 @@ def _normalized_jerk(values, fps):
     return float(np.sqrt(0.5 * np.sum(jerk ** 2) * dt * duration ** 5 / amplitude ** 2))
 
 
-def repetition_table(angles, reps, exercise, fps):
-    """Un rând pe repetare: amplitudine, tempo, netezime, compensare, simetrie."""
+def repetition_table(angles, reps, exercise, fps, compensation_angle=None):
+    """Un rând pe repetare: amplitudine, tempo, netezime, compensare, simetrie.
+
+    compensation_angle: unghiul din care se măsoară compensarea; implicit cel pe care a învățat modelul."""
     primary = angles[PRIMARY_ANGLE[exercise]].to_numpy()
+    compensation_angle = compensation_angle or COMPENSATION_ANGLE[exercise]
     rows = []
     for number, rep in enumerate(reps, 1):
         window = slice(rep.start, rep.end + 1)
@@ -110,7 +146,7 @@ def repetition_table(angles, reps, exercise, fps):
             "down_s": (rep.end - rep.peak) / fps,
             "jerk": _normalized_jerk(values, fps),
         }
-        compensation = angles[COMPENSATION_ANGLE[exercise]].to_numpy()[window]
+        compensation = angles[compensation_angle].to_numpy()[window]
         row["compensation"] = float(np.nanmax(np.abs(compensation - np.nanmedian(compensation))))
         if exercise in SYMMETRY_PAIR:
             left, right = (angles[name].to_numpy()[window] for name in SYMMETRY_PAIR[exercise])

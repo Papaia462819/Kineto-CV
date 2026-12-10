@@ -18,7 +18,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from src.feedback import MEASURES, FeedbackEngine, RepTimes, frame_measures, load_rules
+from src.feedback import IMAGE_MEASURES, MEASURES, FeedbackEngine, RepTimes, frame_measures, load_rules
 from src.features import PRIMARY_ANGLE, REP_PROMINENCE, compute_angles, named_joints
 from src.reps import RepCounter
 
@@ -73,22 +73,30 @@ def feedback(rng):
     """Toate felurile de reguli, pe o secvență care le face să sune: abateri ținute, repetări slabe, pauze."""
     settings, _ = load_rules(1)
     rules = [
-        {"id": "arms", "kind": "rep", "measure": "shoulder", "stat": "peak", "bad": "low", "threshold": 140, "priority": 3, "message": "brate"},
-        {"id": "elbow", "kind": "rep", "measure": "elbow", "stat": "min", "bad": "low", "threshold": 120, "priority": 2, "message": "cot"},
-        {"id": "range", "kind": "rep", "measure": "knee", "stat": "range", "bad": "low", "threshold": 30, "priority": 3, "message": "genunchi"},
+        {"id": "arms", "kind": "rep", "measure": "shoulder", "stat": "peak", "bad": "low", "threshold": 140, "priority": 3, "message": "brate",
+         "give_up_after": 2},
+        {"id": "elbow", "kind": "rep", "measure": "elbow", "stat": "min", "bad": "low", "threshold": 120, "priority": 2, "message": "cot",
+         "rep_needed": 2},
+        {"id": "range", "kind": "rep", "measure": "knee", "stat": "range", "bad": "low", "threshold": 30, "priority": 1, "message": "genunchi",
+         "give_up_after": 2, "reminders": 1},
+        {"id": "middle", "kind": "rep", "measure": "knee", "stat": "median", "bad": "low", "threshold": 25, "priority": 1, "message": "mijloc",
+         "once": True, "relapse": "tired"},
         {"id": "high", "kind": "rep", "measure": "knee_diff", "stat": "max", "bad": "high", "threshold": 12, "priority": 2, "message": "simetrie"},
         {"id": "sides", "kind": "rep", "measure": "tilt", "stat": "both_sides", "relative": True, "bad": "low", "threshold": 8, "priority": 3, "message": "inclina"},
         {"id": "diff", "kind": "rep", "measure": "tilt", "stat": "sides_diff", "relative": True, "bad": "high", "threshold": 6, "priority": 2, "message": "egal"},
         {"id": "hips", "kind": "hold", "measure": "pelvis_shift", "relative": True, "threshold": 6, "priority": 1, "message": "solduri"},
+        {"id": "sway", "kind": "rep", "measure": "shoulder_x", "over": "pelvis_x", "stat": "range_ratio", "bad": "high",
+         "threshold": 0.8, "priority": 1, "message": "legana"},
         {"id": "rot", "kind": "hold", "measure": "shoulder_rotation", "relative": True, "threshold": 15, "priority": 1, "message": "umeri"},
         {"id": "off", "kind": "hold", "measure": "lean", "relative": True, "threshold": 1, "priority": 1, "message": "oprita", "enabled": False},
         {"id": "too_fast", "kind": "too_fast", "threshold": 0.6, "priority": 2, "message": "incet"},
+        {"id": "speed", "kind": "too_fast", "stat": "speed", "threshold": 120, "priority": 1, "message": "picaj"},
         {"id": "idle", "kind": "idle", "threshold": 10.0, "priority": 3, "message": "continua"},
-        {"id": "tired", "kind": "fatigue", "threshold": 0.6, "priority": 3, "message": "pauza"},
+        {"id": "tired", "kind": "fatigue", "threshold": 0.6, "after_reps": 5, "priority": 1, "message": "pauza"},
     ]
     baseline = []
     for _ in range(40):
-        m = {name: float(rng.normal(0, 1)) for name in MEASURES}
+        m = {name: float(rng.normal(0, 1)) for name in MEASURES + IMAGE_MEASURES}
         m["shoulder_rotation"] = 175 + rng.normal(0, 2)  # lângă ±180°, ca să conteze calculul pe cerc
         baseline.append(m)
     frames, t, k = [], 0.0, 0
@@ -100,7 +108,9 @@ def feedback(rng):
         for i in range(length):
             phase = i / length
             wave = np.sin(np.pi * phase) if amplitude else 0.0
-            m = {name: float(rng.normal(0, 0.5)) for name in MEASURES}
+            m = {name: float(rng.normal(0, 0.5)) for name in MEASURES + IMAGE_MEASURES}
+            m["pelvis_x"] = 50 + 6 * wave + float(rng.normal(0, 0.2))
+            m["shoulder_x"] = 50 + (8 if rep_index in (6, 7, 15, 16, 17) else 1) * wave + float(rng.normal(0, 0.2))  # legănat din umeri
             m["shoulder"] = 30 + (amplitude or 0) * 2 * wave
             m["elbow"] = 160 - (50 if rep_index in (3, 4, 5) else 0) * wave
             m["knee"] = 5 + (amplitude or 0) * wave

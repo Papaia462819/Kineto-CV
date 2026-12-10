@@ -20,11 +20,15 @@ data class Patient(
 
 /**
  * Măsurile unei repetări, calculate pe server (src/execution_features.py: repetition_details).
- * rom = amplitudinea (grade), upS/downS = urcarea și coborârea (s), jerk = netezimea (mai mic = mai lin),
- * compensation și asymmetry în grade (asimetria doar la exercițiile cu pereche stânga/dreapta).
+ * rom = amplitudinea (grade), upS/downS = timpul până la vârful unghiului principal și înapoi (s; ce înseamnă
+ * la fiecare exercițiu: tempoMetrics din RepCharts.kt), jerk = netezimea (mai mic = mai lin; nu se afișează, vezi RepCharts.kt),
+ * compensation și asymmetry în grade; sideLean = graficul stânga–dreapta la exercițiile 1, 2, 5 (grade, pozitiv = stânga);
+ * armHeight = mâinile față de umeri la exercițiul 3 (cm, negativ = sub umeri); turnLeft / turnRight = cât s-a rotit spre
+ * fiecare parte la exercițiul 3 (grade). Lipsesc la celelalte exerciții și la sesiunile vechi.
  */
 data class RepDetail(
     val rom: Double?, val upS: Double?, val downS: Double?, val jerk: Double?, val compensation: Double?, val asymmetry: Double?,
+    val sideLean: Double? = null, val armHeight: Double? = null, val turnLeft: Double? = null, val turnRight: Double? = null,
 )
 
 data class Session(
@@ -73,7 +77,16 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("voice", true)
         set(value) = prefs.edit().putBoolean("voice", value).apply()
 
+    /** Câte secunde are pacientul să ajungă în poziție înainte de exercițiu (și din care se ia poziția de start). */
+    var countdownS: Int
+        get() = prefs.getInt("countdown_s", DEFAULT_COUNTDOWN_S)
+        set(value) = prefs.edit().putInt("countdown_s", value.coerceIn(MIN_COUNTDOWN_S, MAX_COUNTDOWN_S)).apply()
+
     companion object {
+        const val DEFAULT_COUNTDOWN_S = 5
+        const val MIN_COUNTDOWN_S = 3 // sub atât nu rămân destule cadre pentru poziția de start
+        const val MAX_COUNTDOWN_S = 20
+
         // Adresa laptopului în rețeaua de acasă; scripts/run_server.py o afișează la pornire.
         const val DEFAULT_SERVER = "http://192.168.1.128:8000"
     }
@@ -148,7 +161,8 @@ class Api(private val settings: Settings) {
         reviewCreated = o.stringOrNull("review_created"),
         repDetails = o.optJSONArray("rep_details")?.objects()?.map {
             RepDetail(it.doubleOrNull("rom"), it.doubleOrNull("up_s"), it.doubleOrNull("down_s"), it.doubleOrNull("jerk"),
-                it.doubleOrNull("compensation"), it.doubleOrNull("asymmetry"))
+                it.doubleOrNull("compensation"), it.doubleOrNull("asymmetry"), it.doubleOrNull("side_lean"),
+                it.doubleOrNull("arm_height"), it.doubleOrNull("turn_left"), it.doubleOrNull("turn_right"))
         } ?: emptyList(),
     )
 

@@ -215,12 +215,6 @@ private fun SessionDetails(s: Session, justRecorded: Boolean, app: AppContainer)
                     Text(relativeDayTime(s.created), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Text(
-                "Scor estimat automat (±%.0f puncte). Nu este un diagnostic.".format(s.scoreError ?: 6.0),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
         }
     }
 

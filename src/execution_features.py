@@ -7,7 +7,8 @@ import warnings
 
 import numpy as np
 
-from src.features import PRIMARY_ANGLE, REP_PROMINENCE, SYMMETRY_PAIR, compute_angles, named_joints, repetition_table
+from src.features import (ARM_HEIGHT, DISPLAY_COMPENSATION_ANGLE, DISPLAY_SYMMETRY, PRIMARY_ANGLE, REP_PROMINENCE, SIDE_LEAN, TURN_SIDES,
+                          SYMMETRY_PAIR, compute_angles, named_joints, repetition_table)
 from src.filters import smooth_keypoints
 from src.quality import OK, clean_sequence
 from src.reps import find_reps, valleys
@@ -124,19 +125,73 @@ def repetition_summary(angles, exercise, fps=30.0):
 
 
 # Măsurile fiecărei repetări, pentru graficul din aplicație (rezumatul de mai sus păstrează doar mediile lor).
-REPETITION_DETAILS = ["rom", "up_s", "down_s", "jerk", "compensation", "asymmetry"]
+REPETITION_DETAILS = ["rom", "up_s", "down_s", "jerk", "compensation", "asymmetry", "side_lean", "arm_height",
+                      "turn_left", "turn_right"]
+SIDE_LEAN_WINDOW_S = 0.15  # jos și în picioare se ia media pe ±0,15 s, nu un singur cadru
 
 
 def repetition_details(angles, exercise, fps=30.0):
     """Un dicționar pe repetare, în ordine: amplitudinea (grade), urcarea și coborârea (s), netezimea
-    (jerk normalizat, mai mic = mai lin), compensarea și asimetria (grade; asimetria doar unde există perechea).
-    Repetările sunt aceleași ca în rezumat. Valorile lipsă sunt None, ca JSON-ul să rămână valid."""
+    (jerk normalizat, mai mic = mai lin), compensarea, asimetria și lăsarea pe un picior (grade, cu semn).
+    Repetările sunt aceleași ca în rezumat. Valorile lipsă sunt None, ca JSON-ul să rămână valid.
+    Compensarea vine din DISPLAY_COMPENSATION_ANGLE (la exercițiul 4 diferă de cea din model, la 3 și 5 lipsește),
+    asimetria doar la exercițiile din DISPLAY_SYMMETRY, lăsarea pe un picior doar la SIDE_LEAN; vezi src/features.py."""
     _, reps = _find_reps(angles, exercise, fps)
     if not reps:
         return []
-    table = repetition_table(angles, reps, exercise, fps)
+    shown = DISPLAY_COMPENSATION_ANGLE[exercise]
+    table = repetition_table(angles, reps, exercise, fps, shown)
+    if shown is None:
+        table["compensation"] = np.nan
     table["rom"] = [r.amplitude for r in reps]  # ca în rezumat (rep__rom_mean): vârf minus vale
-    if "asymmetry" not in table:
+    if "asymmetry" not in table or exercise not in DISPLAY_SYMMETRY:
         table["asymmetry"] = np.nan
+    table["side_lean"] = _side_lean(angles, reps, exercise, fps) if exercise in SIDE_LEAN else np.nan
+    # Mâinile față de umeri (cm, negativ = sub umeri): mediana din repetare, ca să se vadă dacă au căzut în timp.
+    wrists = angles["wrist_height"].to_numpy(dtype=float) if "wrist_height" in angles else None
+    table["arm_height"] = [np.nanmedian(wrists[r.start:r.end + 1]) for r in reps] if exercise in ARM_HEIGHT and wrists is not None else np.nan
+    if exercise in TURN_SIDES:  # rotația umerilor din poziția de start: pozitiv = spre stânga persoanei
+        table["turn_left"], table["turn_right"] = _two_sides(angles["shoulder_rotation"].to_numpy(dtype=float), reps)
+    else:
+        table["turn_left"] = table["turn_right"] = np.nan
     return [{key: round(float(value), 2) if np.isfinite(value) else None for key, value in row.items()}
             for row in table[REPETITION_DETAILS].to_dict("records")]
+
+
+def _two_sides(signal, reps):
+    """La mișcările stânga–dreapta: cât s-a dus semnalul din poziția de start (cadrele de dinaintea primei repetări)
+    în sus și în jos, la fiecare repetare. Vârful repetării e o parte; cealaltă e cea mai joasă valoare până la vârful
+    următor (pentru ultima repetare, cel mult o repetare mai încolo)."""
+    before = signal[:reps[0].start]
+    start = np.nanmedian(before) if np.isfinite(before).sum() >= 10 else np.nanmedian(signal)
+    peaks = [r.peak for r in reps]
+    up, down = [], []
+    for k, r in enumerate(reps):
+        step = peaks[k + 1] - r.peak if k + 1 < len(reps) else (r.peak - peaks[k - 1] if k else r.end - r.start)
+        up.append(np.nanmax(signal[r.start:r.end + 1]) - start)
+        down.append(start - np.nanmin(signal[r.peak:r.peak + step + 1]))
+    return up, down
+
+
+def _side_lean(angles, reps, exercise, fps):
+    """Stânga–dreapta la fiecare repetare, în grade, pozitiv = spre stânga persoanei (vezi SIDE_LEAN în src/features.py).
+    1: amplitudinea brațului stâng minus a celui drept.
+    2: cât s-a înclinat spre stânga minus cât spre dreapta, față de poziția de start (cadrele de dinaintea primei repetări).
+       Vârful repetării e partea stângă; partea dreaptă e înclinarea care urmează, până la vârful următor (pentru ultima
+       repetare, cel mult o repetare mai încolo).
+    5: înclinarea laterală a trunchiului jos (în jurul vârfului), minus cât era în picioare (în jurul celor două văi)."""
+    if exercise == 1:
+        left, right = (angles[name].to_numpy(dtype=float) for name in SYMMETRY_PAIR[1])
+        span = lambda v, r: np.nanmax(v[r.start:r.end + 1]) - np.nanmin(v[r.start:r.end + 1])
+        return [span(left, r) - span(right, r) for r in reps]
+    tilt = angles["trunk_tilt"].to_numpy(dtype=float)
+    if exercise == 2:
+        left, right = _two_sides(tilt, reps)
+        return [a - b for a, b in zip(left, right)]
+    half = max(1, int(round(SIDE_LEAN_WINDOW_S * fps)))
+
+    def around(frame):
+        window = tilt[max(0, frame - half):frame + half + 1]
+        return np.nanmean(window) if np.isfinite(window).any() else np.nan
+
+    return [around(r.peak) - np.nanmean([around(r.start), around(r.end)]) for r in reps]

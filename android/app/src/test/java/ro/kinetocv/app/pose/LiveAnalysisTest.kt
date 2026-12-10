@@ -71,6 +71,89 @@ class LiveAnalysisTest {
     }
 
     @Test
+    fun fatigueAdviceIsSpokenButNotListedAsSomethingToImprove() {
+        // Ca testul din tests/test_feedback.py: amplitudinea scade de la 140° la 40°.
+        val tired = parseRule(JSONObject("""{"id":"tired","kind":"fatigue","threshold":0.6,"priority":3,"message":"pauza"}"""))
+        val engine = FeedbackEngine(listOf(tired), FeedbackSettings(0.7, 6.0, 3.0))
+        val said = ArrayList<String>()
+        var t = 0.0
+        for (amplitude in List(4) { 140.0 } + List(4) { 40.0 }) {
+            t += 3.0
+            engine.update(t, mapOf("shoulder" to 20.0), RepTimes(t - 2.9, t - 1.5, t, amplitude))?.let(said::add)
+        }
+        assertTrue("pauza" in said)
+        assertEquals(emptyMap<String, Int>(), engine.summary())
+    }
+
+    @Test
+    fun ruleWithGiveUpIsSaidOnceWhenThePersonCannotDoMore() {
+        // Ca testele din tests/test_feedback.py: genuflexiuni până la 35°, pragul 45°.
+        val deeper = parseRule(JSONObject("""{"id":"squat_deeper","kind":"rep","measure":"knee","stat":"peak","bad":"low",
+            "threshold":45,"give_up_after":3,"priority":3,"message":"jos"}"""))
+        fun said(peaks: List<Double>): List<String> {
+            val engine = FeedbackEngine(listOf(deeper), FeedbackSettings(0.7, 6.0, 3.0))
+            val messages = ArrayList<String>()
+            var t = 0.0
+            for (peak in peaks) for (k in 0 until 90) {
+                val rep = if (k == 0 && t > 0) RepTimes(t - 3 + 1 / 30.0, t - 1.5, t, peak) else null // repetarea de dinainte
+                engine.update(t, mapOf("knee" to peak * kotlin.math.sin(Math.PI * k / 90)), rep)?.let(messages::add)
+                t += 1 / 30.0
+            }
+            return messages
+        }
+        assertEquals(listOf("jos"), said(List(12) { 35.0 }))
+        assertEquals(listOf("jos", FeedbackEngine.GOOD_JOB, "jos"), said(listOf(35.0, 35.0, 60.0, 60.0, 60.0) + List(7) { 35.0 }))
+    }
+
+    @Test
+    fun rangeRatioCatchesShouldersMovingMoreThanThePelvis() {
+        // Ca testul din tests/test_feedback.py: bazinul și umerii merg stânga-dreapta o dată pe repetare.
+        val sway = parseRule(JSONObject("""{"id":"shoulders_sway","kind":"rep","measure":"shoulder_x","over":"pelvis_x",
+            "stat":"range_ratio","bad":"high","threshold":0.8,"priority":1,"message":"umeri"}"""))
+        fun said(shoulderCm: Double, pelvisCm: Double): List<String> {
+            val engine = FeedbackEngine(listOf(sway), FeedbackSettings(0.7, 6.0, 3.0))
+            val messages = ArrayList<String>()
+            var t = 0.0
+            repeat(6) {
+                for (k in 0 until 90) {
+                    val phase = kotlin.math.sin(2 * Math.PI * k / 90)
+                    val rep = if (k == 0 && t > 0) RepTimes(t - 3 + 1 / 30.0, t - 1.5, t, 10.0) else null
+                    engine.update(t, mapOf("shoulder_x" to 50 + shoulderCm * phase, "pelvis_x" to 50 + pelvisCm * phase), rep)
+                        ?.let(messages::add)
+                    t += 1 / 30.0
+                }
+            }
+            return messages
+        }
+        assertEquals(emptyList<String>(), said(3.0, 8.0))
+        assertTrue("legănat", "umeri" in said(15.0, 4.0))
+        assertTrue("doar umerii", "umeri" in said(10.0, 0.0))
+    }
+
+    @Test
+    fun onceIsNotRepeatedUntilFixedThenPraiseThenFatigueOnRelapse() {
+        // Ca testul din tests/test_feedback.py: genuflexiuni de 35° (prag 45°), corectate la 60°, apoi iar mici.
+        val deeper = parseRule(JSONObject("""{"id":"squat_deeper","kind":"rep","measure":"knee","stat":"peak","bad":"low",
+            "threshold":45,"once":true,"relapse":"tired","priority":3,"message":"jos"}"""))
+        val tired = parseRule(JSONObject("""{"id":"tired","kind":"fatigue","threshold":0.6,"after_reps":100,"priority":3,"message":"pauza"}"""))
+        fun said(peaks: List<Double>): List<String> {
+            val engine = FeedbackEngine(listOf(deeper, tired), FeedbackSettings(0.7, 6.0, 3.0))
+            val messages = ArrayList<String>()
+            var t = 0.0
+            for (peak in peaks) for (k in 0 until 90) {
+                val rep = if (k == 0 && t > 0) RepTimes(t - 3 + 1 / 30.0, t - 1.5, t, peak) else null
+                engine.update(t, mapOf("knee" to peak * kotlin.math.sin(Math.PI * k / 90)), rep)?.let(messages::add)
+                t += 1 / 30.0
+            }
+            return messages
+        }
+        val small = List(4) { 35.0 }
+        assertEquals(listOf("jos", FeedbackEngine.GOOD_JOB, "pauza", FeedbackEngine.GOOD_JOB),
+            said(small + listOf(60.0, 60.0, 35.0, 35.0, 35.0, 60.0, 60.0, 60.0)))
+        assertEquals(listOf("jos"), said(List(12) { 35.0 }))
+    }
+
+    @Test
     fun calibratedRulesLoadForEveryExercise() {
         val json = java.io.File("../../config/feedback.json").takeIf { it.exists() }?.readText()
             ?: java.io.File("../config/feedback.json").readText()
@@ -78,6 +161,8 @@ class LiveAnalysisTest {
             val (settings, rules) = loadRules(json, exercise)
             assertTrue(settings.holdS > 0)
             assertTrue("Es$exercise", rules.any { it.enabled && it.kind == "rep" || it.kind == "hold" })
+            // Oboseala nu la rotația bazinului („except” din config, ca general_rules din Python).
+            assertEquals("Es$exercise", exercise != 4, rules.any { it.kind == "fatigue" })
         }
     }
 

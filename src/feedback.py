@@ -5,9 +5,15 @@ Nu intră în scorul clinic. Spune persoanei, în timpul exercițiului, ce să c
 Fluxul, cadru cu cadru (aceeași logică e portată în Kotlin, android/.../pose/Feedback.kt):
 1. Numărătoarea de 5 secunde: cadrele bune devin poziția de start (mediana fiecărei măsuri).
 2. După start, fiecare cadru dă măsurile (frame_measures); la finalul unei repetări, RepCounter dă repetarea.
-3. Regulile „rep” se verifică la fiecare repetare (sună la 2 din ultimele 3), regulile „hold” continuu
+3. Regulile „rep” se verifică la fiecare repetare (sună la rep_needed din ultimele 3), regulile „hold” continuu
    (sună dacă abaterea de la start ține hold_s secunde). Dintre regulile care sună, se spune una singură:
    cea mai importantă care n-a fost spusă de curând.
+4. O regulă cu give_up_after se spune o dată, apoi așteaptă: dacă următoarele give_up_after repetări sunt tot
+   greșite, se mai spune de `reminders` ori, apoi persoana face cât poate și regula tace până la final; dacă o
+   repetare e corectă, regula pornește din nou.
+5. După „Bine, așa!”, dacă greșeala revine, mesajul se spune imediat (nu se mai așteaptă repeat_s).
+6. O regulă cu once se spune o singură dată și tace până când persoana se corectează („Bine, așa!”). Cu relapse,
+   dacă după corectare greșeala revine, se spune mesajul regulii relapse (ex. oboseala), apoi iar se așteaptă corectarea.
 """
 import json
 from collections import deque
@@ -22,7 +28,10 @@ ROOT = Path(__file__).resolve().parents[1]
 RULES_FILE = ROOT / "config" / "feedback.json"
 GOOD_JOB = "Bine, așa!"
 HISTORY_S = 20.0  # cât din trecut se păstrează pentru repetarea în curs
+RATIO_FLOOR = 1.0  # range_ratio: mișcarea de referință contează cel puțin atât (în unitatea ei), ca să nu împărțim la zero
 ROTATIONS = {"shoulder_rotation", "pelvis_rotation"}  # unghiuri pe cerc: diferențele se calculează între -180° și 180°
+SUMMARY_SKIP = {"fatigue"}
+PATTERN_KINDS = {"too_fast", "fatigue"}  # reguli care cer mereu 2 repetări greșite din 3  # regulile spuse live, dar care nu intră în „Ce poți îmbunătăți”
 
 
 def frame_measures(joints):
@@ -58,10 +67,26 @@ MEASURES = list(frame_measures({name: np.zeros((1, 3)) for name in [
     "knee_L", "knee_R", "ankle_L", "ankle_R"]}))
 
 
+def image_measures(image_kp):
+    """Măsurile din imagine (punctele unui cadru, 33 × ≥2, coordonate 0–1): unde sunt umerii și bazinul pe lățimea
+    imaginii, în procente. Pozițiile 3D sunt față de mijlocul bazinului, deci o deplasare laterală se vede doar față de
+    altceva; gleznele sunt prea prost estimate (se „mută” cu corpul când tălpile se văd slab), camera stă pe loc."""
+    image = np.asarray(image_kp, dtype=float)
+    return {"shoulder_x": 100 * (image[11, 0] + image[12, 0]) / 2, "pelvis_x": 100 * (image[23, 0] + image[24, 0]) / 2}
+
+
+IMAGE_MEASURES = list(image_measures(np.zeros((33, 4))))
+
+
 def load_rules(exercise, path=RULES_FILE):
     """Regulile exercițiului și setările comune, din config/feedback.json (scris de calibrare)."""
     config = json.loads(Path(path).read_text(encoding="utf-8"))
-    return config["settings"], config["exercises"][str(exercise)] + config["general"]
+    return config["settings"], config["exercises"][str(exercise)] + general_rules(config, exercise)
+
+
+def general_rules(config, exercise):
+    """Regulile comune tuturor exercițiilor, fără cele care au exercițiul în `except`."""
+    return [r for r in config["general"] if int(exercise) not in r.get("except", [])]
 
 
 @dataclass
@@ -91,11 +116,16 @@ class FeedbackEngine:
         self._last_rep_t = None
         self._amplitudes = []
         self._corrected = set()  # reguli care au sunat și așteaptă un „Bine, așa!”
+        self._waiting = {}  # reguli cu give_up_after spuse de curând: câte repetări greșite au urmat
+        self._given_up = set()  # reguli ignorate de persoană: tac până la finalul sesiunii
+        self._reminded = {}  # reguli cu reminders: câte amintiri s-au dat deja
+        self._silenced = set()  # reguli cu once spuse: tac până când persoana se corectează
+        self._fixed = set()  # reguli cu relapse corectate („Bine, așa!”): dacă greșeala revine, se spune relapse
 
     # Poziția de start
     def set_baseline(self, frames):
         """frames: lista de măsuri din numărătoare (doar cadrele bune). Mediana fiecărei măsuri."""
-        values = {m: [f[m] for f in frames if np.isfinite(f.get(m, np.nan))] for m in MEASURES}
+        values = {m: [f[m] for f in frames if np.isfinite(f.get(m, np.nan))] for m in MEASURES + IMAGE_MEASURES}
         self.baseline = {m: float(np.median(v)) if v else np.nan for m, v in values.items()}
 
     def _value(self, rule, raw):
@@ -155,10 +185,17 @@ class FeedbackEngine:
         times = np.array([t for t, _ in window])
         values = np.array([self._value(rule, v) for _, v in window])
         stat = rule["stat"]
+        if stat == "range_ratio":  # cât s-a mișcat o măsură față de alta (ex. umerii față de bazin, lateral)
+            other = [m[rule["over"]] for t, m in self._history if rep.start <= t <= rep.end and np.isfinite(m[rule["over"]])]
+            if not other:
+                return np.nan
+            return float((values.max() - values.min()) / max(max(other) - min(other), RATIO_FLOOR))
         if stat == "peak":
             return float(values[np.argmin(np.abs(times - rep.peak))])
         if stat == "min":
             return float(values.min())
+        if stat == "median":
+            return float(np.median(values))
         if stat == "max":
             return float(values.max())
         if stat == "range":
@@ -185,21 +222,57 @@ class FeedbackEngine:
                 return []
             wrong = value < rule["threshold"] if rule["bad"] == "low" else value > rule["threshold"]
         elif kind == "too_fast":
-            self.trace.setdefault(rule["id"], []).append((rep.end, rep.peak - rep.start))
+            # Implicit: durata urcării (vale → vârf), prea scurtă. stat speed: viteza ei (grade pe secundă), prea mare;
+            # la genuflexiuni, o coborâre adâncă și rapidă („în picaj”) durează cât una mică și normală.
+            up = rep.peak - rep.start
+            speed = rule.get("stat") == "speed"
+            value = (rep.amplitude / up if up > 0 else np.inf) if speed else up
+            self.trace.setdefault(rule["id"], []).append((rep.end, value))
             if "threshold" not in rule:
                 return []
-            wrong = rep.peak - rep.start < rule["threshold"]
+            wrong = value > rule["threshold"] if speed else value < rule["threshold"]
         elif kind == "fatigue":
-            first = self._amplitudes[:3]
-            wrong = len(self._amplitudes) > 3 and rep.amplitude < rule["threshold"] * float(np.mean(first))
+            # Abia după after_reps repetări, față de media lor: oboseala e o scădere după o serie bună, nu un început slab.
+            first = rule.get("after_reps", 3)
+            wrong = len(self._amplitudes) > first and rep.amplitude < rule["threshold"] * float(np.mean(self._amplitudes[:first]))
         else:
             return []
         recent = self._recent[rule["id"]]
         recent.append(wrong)
+        if rule["id"] in self._given_up:
+            return []
+        waited = self._waiting.get(rule["id"])
+        if waited is not None:  # mesajul a fost spus: persoana are give_up_after repetări să corecteze
+            if wrong:
+                self._waiting[rule["id"]] = waited + 1
+                if waited + 1 >= rule["give_up_after"]:
+                    del self._waiting[rule["id"]]
+                    reminded = self._reminded.get(rule["id"], 0)
+                    if reminded < rule.get("reminders", 0):  # încă o amintire, apoi încă give_up_after repetări
+                        self._reminded[rule["id"]] = reminded + 1
+                        return [rule]
+                    self._given_up.add(rule["id"])  # atâta poate: nu i se mai spune
+                return []
+            del self._waiting[rule["id"]]
         if wrong:
-            return [rule] if sum(recent) >= 2 else []
+            # Ritmul și oboseala sunt tipare: se văd abia din 2 repetări din 3 (o repetare falsă de câteva cadre nu e
+            # grabă, una mai mică nu e oboseală). Corecturile de poziție sună după rep_needed repetări greșite.
+            # O regulă își poate pune propriul rep_needed (ex. adâncimea, unde o repetare mică e adesea începutul sau finalul).
+            needed = 2 if kind in PATTERN_KINDS else rule.get("rep_needed", self.settings.get("rep_needed", 2))
+            if rule["id"] in self._silenced or sum(recent) < needed:
+                return []  # once: spusă o dată, nu se repetă cât timp persoana nu se corectează
+            if rule["id"] in self._fixed and rule.get("relapse"):
+                # S-a corectat, apoi a revenit: nu repetăm corectura, spunem mesajul regulii relapse (oboseala).
+                other = next((r for r in self.rules if r["id"] == rule["relapse"]), None)
+                if other is not None:
+                    return [{**other, "priority": rule["priority"], "after": rule["id"]}]
+            return [rule]
         if rule["id"] in self._corrected and not any(list(recent)[-2:]) and len(recent) >= 2:
             self._corrected.discard(rule["id"])
+            self._silenced.discard(rule["id"])
+            if rule.get("relapse"):
+                self._fixed.add(rule["id"])
+            self._spoken_at.pop(rule["message"], None)  # dacă greșeala revine, se spune imediat, nu după repeat_s
             return [{"id": "good_job", "priority": 4, "message": GOOD_JOB}]
         return []
 
@@ -216,9 +289,20 @@ class FeedbackEngine:
             self.counts[rule["id"]] = self.counts.get(rule["id"], 0) + 1
             if rule.get("kind") == "rep":
                 self._corrected.add(rule["id"])
+            if rule.get("give_up_after"):
+                self._waiting[rule["id"]] = 0
+            if rule.get("once"):
+                self._silenced.add(rule["id"])
+            if "after" in rule:  # oboseala spusă în locul unei corecturi: regula aceea așteaptă din nou corectarea
+                self._fixed.discard(rule["after"])
+                self._silenced.add(rule["after"])
+                self._corrected.add(rule["after"])
         return rule["message"]
 
     def summary(self):
-        """{mesaj: de câte ori a fost spus}, pentru rezultatul sesiunii."""
-        messages = {r["id"]: r["message"] for r in self.rules}
-        return {messages[k]: v for k, v in sorted(self.counts.items(), key=lambda kv: -kv[1])}
+        """{mesaj: de câte ori a fost spus}, pentru rezultatul sesiunii („Ce poți îmbunătăți”).
+
+        Fără regulile din SUMMARY_SKIP: „Dacă obosești, ia o pauză.” e un sfat spus live, nu ceva de îmbunătățit."""
+        rules = {r["id"]: r for r in self.rules}
+        return {rules[k]["message"]: v for k, v in sorted(self.counts.items(), key=lambda kv: -kv[1])
+                if rules[k]["kind"] not in SUMMARY_SKIP}

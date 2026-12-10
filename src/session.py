@@ -18,7 +18,7 @@ import pandas as pd
 from src.clinical_features import clinical_summary
 from src.execution_features import (FEATURE_NAMES, joints_from_mediapipe, repetition_details, repetition_summary,
                                     summarize, valid_seconds)
-from src.feedback import RULES_FILE, FeedbackEngine, RepTimes, frame_measures, load_rules
+from src.feedback import RULES_FILE, FeedbackEngine, RepTimes, frame_measures, image_measures, load_rules
 from src.features import PRIMARY_ANGLE, REP_PROMINENCE, compute_angles, named_joints
 from src.filters import OneEuroFilter
 from src.quality import JUMP, LOW_VISIBILITY, MISSING, OK, QualityChecker
@@ -113,13 +113,13 @@ class LiveSession:
         self._world.append(np.array(world_kp))
         self._times.append(float(t))
 
-        _, world, status = self._checker.update(image_kp, world_kp)
+        image, world, status = self._checker.update(image_kp, world_kp)
         measures = None
         if status == OK:
             smooth = np.array(world)
             smooth[:, :3] = self._smoother(world[:, :3], t)
             values = frame_measures(named_joints(smooth[None], "mediapipe", self.mirrored))
-            measures = {name: float(v[0]) for name, v in values.items()}
+            measures = {name: float(v[0]) for name, v in values.items()} | image_measures(image)
         else:
             self._smoother.reset()
         message = STATUS_MESSAGES.get(status, OTHER_STATUS_MESSAGE)

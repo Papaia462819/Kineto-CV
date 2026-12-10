@@ -17,6 +17,18 @@ val MEASURES = listOf(
     "wrist_height", "knee", "knee_diff", "knee_ratio",
 )
 
+/** Măsurile din imagine (IMAGE_MEASURES din Python): umerii și bazinul pe lățimea imaginii, în procente. */
+val IMAGE_MEASURES = listOf("shoulder_x", "pelvis_x")
+
+/**
+ * image_measures din src/feedback.py. Pozițiile 3D sunt față de mijlocul bazinului, deci o deplasare laterală se vede
+ * doar față de altceva; gleznele sunt prea prost estimate, camera stă pe loc.
+ */
+fun imageMeasures(image: FloatArray): Map<String, Double> = mapOf(
+    "shoulder_x" to 100 * (image[Joints.SHOULDER_L * 4].toDouble() + image[Joints.SHOULDER_R * 4].toDouble()) / 2,
+    "pelvis_x" to 100 * (image[Joints.HIP_L * 4].toDouble() + image[Joints.HIP_R * 4].toDouble()) / 2,
+)
+
 private val ROTATIONS = setOf("shoulder_rotation", "pelvis_rotation")
 
 private fun degrees(radians: Double) = radians * 180.0 / PI
@@ -80,9 +92,17 @@ data class Rule(
     val priority: Int,
     val message: String,
     val enabled: Boolean,
+    val giveUpAfter: Int? = null, // după mesaj, câte repetări are persoana să corecteze; apoi regula tace
+    val over: String? = null, // range_ratio: măsura față de care se compară mișcarea
+    val repNeeded: Int? = null, // câte repetări greșite din 3 cere regula; null = cât spun setările
+    val reminders: Int = 0, // giveUpAfter: de câte ori se mai amintește înainte să tacă
+    val afterReps: Int = 3, // fatigue: după câte repetări (și față de media lor)
+    val once: Boolean = false, // spusă o dată, tace până la corectare
+    val relapse: String? = null, // după corectare, dacă greșeala revine: se spune mesajul regulii cu acest id
 )
 
-data class FeedbackSettings(val holdS: Double, val repeatS: Double, val gapS: Double)
+/** repNeeded: câte repetări greșite din ultimele 3 trebuie ca să sune o corectură (rep_needed din config). */
+data class FeedbackSettings(val holdS: Double, val repeatS: Double, val gapS: Double, val repNeeded: Int = 2)
 
 /** O repetare, în secunde (RepTimes din Python). */
 data class RepTimes(val start: Double, val peak: Double, val end: Double, val amplitude: Double)
@@ -98,15 +118,28 @@ fun parseRule(o: JSONObject) = Rule(
     priority = o.getInt("priority"),
     message = o.getString("message"),
     enabled = o.optBoolean("enabled", true),
+    giveUpAfter = if (o.has("give_up_after")) o.getInt("give_up_after") else null,
+    over = o.optString("over").ifEmpty { null },
+    repNeeded = if (o.has("rep_needed")) o.getInt("rep_needed") else null,
+    reminders = o.optInt("reminders", 0),
+    afterReps = o.optInt("after_reps", 3),
+    once = o.optBoolean("once", false),
+    relapse = o.optString("relapse").ifEmpty { null },
 )
 
-fun parseSettings(o: JSONObject) = FeedbackSettings(o.getDouble("hold_s"), o.getDouble("repeat_s"), o.getDouble("gap_s"))
+fun parseSettings(o: JSONObject) =
+    FeedbackSettings(o.getDouble("hold_s"), o.getDouble("repeat_s"), o.getDouble("gap_s"), o.optInt("rep_needed", 2))
 
 /** Regulile unui exercițiu și setările, din textul lui config/feedback.json. */
 fun loadRules(json: String, exercise: Int): Pair<FeedbackSettings, List<Rule>> {
     val config = JSONObject(json)
     val rules = config.getJSONObject("exercises").getJSONArray(exercise.toString()).let { a -> List(a.length()) { parseRule(a.getJSONObject(it)) } } +
-        config.getJSONArray("general").let { a -> List(a.length()) { parseRule(a.getJSONObject(it)) } }
+        config.getJSONArray("general").let { a ->
+            // Fără regulile comune care au exercițiul în „except” (general_rules din Python).
+            List(a.length()) { a.getJSONObject(it) }
+                .filter { o -> o.optJSONArray("except")?.let { ex -> (0 until ex.length()).none { ex.getInt(it) == exercise } } ?: true }
+                .map(::parseRule)
+        }
     return parseSettings(config.getJSONObject("settings")) to rules
 }
 
@@ -131,9 +164,14 @@ class FeedbackEngine(rules: List<Rule>, private val settings: FeedbackSettings) 
     private var lastRepT: Double? = null
     private val amplitudes = ArrayList<Double>()
     private val corrected = HashSet<String>()
+    private val waiting = HashMap<String, Int>() // reguli cu giveUpAfter spuse de curând: câte repetări greșite au urmat
+    private val givenUp = HashSet<String>() // reguli ignorate de persoană: tac până la finalul sesiunii
+    private val reminded = HashMap<String, Int>() // reguli cu reminders: câte amintiri s-au dat deja
+    private val silenced = HashSet<String>() // reguli cu once spuse: tac până când persoana se corectează
+    private val fixed = HashSet<String>() // reguli cu relapse corectate: dacă greșeala revine, se spune relapse
 
     fun setBaseline(frames: List<Map<String, Double>>) {
-        baseline = MEASURES.associateWith { m -> median(frames.mapNotNull { it[m] }.filter { it.isFinite() }) }
+        baseline = (MEASURES + IMAGE_MEASURES).associateWith { m -> median(frames.mapNotNull { it[m] }.filter { it.isFinite() }) }
     }
 
     private fun value(rule: Rule, raw: Double): Double {
@@ -168,7 +206,9 @@ class FeedbackEngine(rules: List<Rule>, private val settings: FeedbackSettings) 
         return choose(t, alerts)
     }
 
-    private class Alert(val rule: Rule?, val message: String = rule!!.message, val priority: Int = rule!!.priority)
+    // after: oboseala spusă în locul corecturii regulii cu acest id (relapse)
+    private class Alert(val rule: Rule?, val message: String = rule!!.message, val priority: Int = rule!!.priority,
+                        val after: String? = null)
 
     private fun checkHold(rule: Rule, t: Double, measures: Map<String, Double>?): Alert? {
         if (measures == null || baseline == null) {
@@ -191,9 +231,16 @@ class FeedbackEngine(rules: List<Rule>, private val settings: FeedbackSettings) 
         if (window.isEmpty()) return Double.NaN
         fun at(time: Double) = window.minBy { abs(it.first - time) }.second // primul cel mai apropiat, ca np.argmin
         val values = window.map { it.second }
+        if (rule.stat == "range_ratio") { // cât s-a mișcat o măsură față de alta (ex. umerii față de bazin, lateral)
+            val other = history.filter { (t, _) -> t >= rep.start && t <= rep.end }
+                .mapNotNull { (_, m) -> m[rule.over]?.takeIf { it.isFinite() } }
+            if (other.isEmpty()) return Double.NaN
+            return (values.max() - values.min()) / maxOf(other.max() - other.min(), RATIO_FLOOR)
+        }
         return when (rule.stat) {
             "peak" -> at(rep.peak)
             "min" -> values.min()
+            "median" -> median(values)
             "max" -> values.max()
             "range" -> values.max() - values.min()
             else -> {
@@ -216,16 +263,54 @@ class FeedbackEngine(rules: List<Rule>, private val settings: FeedbackSettings) 
                 if (!v.isFinite() || rule.threshold == null) return null
                 if (rule.bad == "low") v < rule.threshold else v > rule.threshold
             }
-            "too_fast" -> rule.threshold?.let { rep.peak - rep.start < it } ?: return null
-            "fatigue" -> amplitudes.size > 3 && rep.amplitude < rule.threshold!! * amplitudes.take(3).average()
+            "too_fast" -> {
+                // Implicit: durata urcării, prea scurtă. stat speed: viteza ei (grade pe secundă), prea mare.
+                val up = rep.peak - rep.start
+                val threshold = rule.threshold ?: return null
+                if (rule.stat == "speed") (if (up > 0) rep.amplitude / up else Double.POSITIVE_INFINITY) > threshold
+                else up < threshold
+            }
+            // Abia după afterReps repetări, față de media lor: oboseala e o scădere după o serie bună.
+            "fatigue" -> amplitudes.size > rule.afterReps &&
+                rep.amplitude < rule.threshold!! * amplitudes.take(rule.afterReps).average()
             else -> return null
         }
         val last = recent.getOrPut(rule.id) { ArrayDeque() }
         last.addLast(wrong)
         if (last.size > 3) last.removeFirst()
-        if (wrong) return if (last.count { it } >= 2) Alert(rule) else null
+        if (rule.id in givenUp) return null
+        val waited = waiting[rule.id]
+        if (waited != null) { // mesajul a fost spus: persoana are giveUpAfter repetări să corecteze
+            if (wrong) {
+                waiting[rule.id] = waited + 1
+                if (waited + 1 >= rule.giveUpAfter!!) {
+                    waiting.remove(rule.id)
+                    val done = reminded[rule.id] ?: 0
+                    if (done < rule.reminders) { // încă o amintire, apoi încă giveUpAfter repetări
+                        reminded[rule.id] = done + 1
+                        return Alert(rule)
+                    }
+                    givenUp.add(rule.id) // atâta poate: nu i se mai spune
+                }
+                return null
+            }
+            waiting.remove(rule.id)
+        }
+        // Ritmul și oboseala sunt tipare: 2 repetări din 3. Corecturile de poziție: după repNeeded repetări greșite.
+        // O regulă își poate pune propriul repNeeded (ex. adâncimea, unde o repetare mică e adesea începutul sau finalul).
+        val needed = if (rule.kind in PATTERN_KINDS) 2 else rule.repNeeded ?: settings.repNeeded
+        if (wrong) {
+            if (rule.id in silenced || last.count { it } < needed) return null // once: nu se repetă până la corectare
+            if (rule.id in fixed && rule.relapse != null) { // s-a corectat, apoi a revenit: oboseala, nu corectura
+                rules.firstOrNull { it.id == rule.relapse }?.let { return Alert(it, it.message, rule.priority, after = rule.id) }
+            }
+            return Alert(rule)
+        }
         if (rule.id in corrected && last.size >= 2 && last.takeLast(2).none { it }) {
             corrected.remove(rule.id)
+            silenced.remove(rule.id)
+            if (rule.relapse != null) fixed.add(rule.id)
+            spokenAt.remove(rule.message) // dacă greșeala revine, se spune imediat, nu după repeatS
             return Alert(null, GOOD_JOB, 4)
         }
         return null
@@ -241,18 +326,33 @@ class FeedbackEngine(rules: List<Rule>, private val settings: FeedbackSettings) 
         chosen.rule?.let { rule ->
             counts[rule.id] = (counts[rule.id] ?: 0) + 1
             if (rule.kind == "rep") corrected.add(rule.id)
+            if (rule.giveUpAfter != null) waiting[rule.id] = 0
+            if (rule.once) silenced.add(rule.id)
+        }
+        chosen.after?.let { // oboseala spusă în locul unei corecturi: regula aceea așteaptă din nou corectarea
+            fixed.remove(it)
+            silenced.add(it)
+            corrected.add(it)
         }
         return chosen.message
     }
 
-    /** {mesaj: de câte ori a fost spus}, de la cel mai des. */
+    /** {mesaj: de câte ori a fost spus}, de la cel mai des, fără regulile din SUMMARY_SKIP (ca summary din Python). */
     fun summary(): Map<String, Int> {
-        val messages = rules.associate { it.id to it.message }
-        return counts.entries.sortedByDescending { it.value }.associate { messages.getValue(it.key) to it.value }
+        val byId = rules.associateBy { it.id }
+        return counts.entries.sortedByDescending { it.value }
+            .filter { byId.getValue(it.key).kind !in SUMMARY_SKIP }
+            .associate { byId.getValue(it.key).message to it.value }
     }
 
     companion object {
         const val GOOD_JOB = "Bine, așa!"
+        /** Regulile spuse live, dar care nu intră în „Ce poți îmbunătăți” (sfatul de pauză nu e ceva de îmbunătățit). */
+        val SUMMARY_SKIP = setOf("fatigue")
+        /** Reguli care cer mereu 2 repetări greșite din 3 (ritmul și oboseala sunt tipare, nu o singură repetare). */
+        val PATTERN_KINDS = setOf("too_fast", "fatigue")
         const val HISTORY_S = 20.0
+        /** range_ratio: mișcarea de referință contează cel puțin atât (în unitatea ei), ca să nu împărțim la zero. */
+        const val RATIO_FLOOR = 1.0
     }
 }

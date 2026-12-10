@@ -25,7 +25,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from src.features import PRIMARY_ANGLE, REP_PROMINENCE, named_joints
-from src.feedback import FeedbackEngine, RepTimes, frame_measures
+from src.feedback import IMAGE_MEASURES, FeedbackEngine, RepTimes, frame_measures, general_rules, image_measures
 from src.filters import OneEuroFilter
 from src.quality import OK, QualityChecker
 from src.reps import RepCounter
@@ -47,13 +47,16 @@ def live_simulation(subject, exercise):
     data = np.load(KEYPOINTS / f"{subject}_Es{exercise}.npz")
     checker, smoother = QualityChecker(fps=FPS, mirrored=MIRRORED), OneEuroFilter()
     smooth = np.full(data["world_kp"].shape, np.nan)
+    on_image = {m: np.full(len(smooth), np.nan) for m in IMAGE_MEASURES}
     for i, (image, world) in enumerate(zip(data["image_kp"], data["world_kp"])):
-        _, world, status = checker.update(image, world)
+        image, world, status = checker.update(image, world)
         if status == OK:
             smooth[i, :, :3] = smoother(world[:, :3], i / FPS)
+            for m, v in image_measures(image).items():
+                on_image[m][i] = v
         else:
             smoother.reset()
-    measures = frame_measures(named_joints(smooth, "mediapipe", MIRRORED))
+    measures = frame_measures(named_joints(smooth, "mediapipe", MIRRORED)) | on_image
     counter = RepCounter(FPS, prominence=REP_PROMINENCE[exercise])
     primary = measures[PRIMARY_MEASURE[PRIMARY_ANGLE[exercise]]]
     reps = {}
@@ -101,11 +104,26 @@ def simulate(table, config, rules_by_exercise):
         return list(pool.map(run, jobs, chunksize=4))
 
 
+def too_fast_rule(source, exercise):
+    """Regula „prea repede” a unui exercițiu. Unde threshold_by_exercise are un prag pus de mână, sau overrides o
+    regulă altfel (alt stat, alt mesaj), nu se calibrează."""
+    rule = dict(source["too_fast"])
+    by_exercise = rule.pop("threshold_by_exercise", {})
+    overrides = rule.pop("overrides", {})
+    if exercise in by_exercise or exercise in overrides:
+        rule["threshold"] = by_exercise.get(exercise)
+        rule.update(overrides.get(exercise, {}))
+        rule["hand_set"] = True
+        for unused in ("percentile", "max_threshold"):
+            rule.pop(unused, None)
+    return rule
+
+
 def main():
     source = yaml.safe_load(SOURCE.read_text(encoding="utf-8"))
-    settings = {k: source[k] for k in ("hold_s", "repeat_s", "gap_s")}
+    settings = {k: source[k] for k in ("hold_s", "repeat_s", "gap_s", "rep_needed")}
     config = {"settings": settings, "general": source["general"],
-              "exercises": {str(e): rules + [dict(source["too_fast"])] for e, rules in source["exercises"].items()}}
+              "exercises": {str(e): rules + [too_fast_rule(source, e)] for e, rules in source["exercises"].items()}}
     table = pd.read_csv(FEATURES)
     table = table[(table["kept"] >= MIN_KEPT) & table["score_total"].notna()].reset_index(drop=True)
     table["band"] = pd.cut(table["score_total"], [0, 30, source["good_score"], 51], right=False,
@@ -117,6 +135,8 @@ def main():
     good = set(table.loc[table["score_total"] >= source["good_score"], ["subject", "exercise"]].itertuples(index=False, name=None))
     for exercise, exercise_rules in config["exercises"].items():
         for rule in exercise_rules:
+            if rule.get("hand_set"):
+                continue
             values = []
             for subject, ex, trace, _, _ in first:
                 if ex != int(exercise) or (subject, ex) not in good or rule["id"] not in trace:
@@ -132,7 +152,7 @@ def main():
             rule["calibrated_on"] = int(len(values))
 
     # 2. Cu praguri: cât de des sună.
-    second = simulate(table, config, {int(e): rs + config["general"] for e, rs in config["exercises"].items()})
+    second = simulate(table, config, {int(e): rs + general_rules(config, e) for e, rs in config["exercises"].items()})
     fired = pd.DataFrame([{"subject": s, "exercise": e, "reps": n, **{k: v for k, v in counts.items()}}
                           for s, e, _, counts, n in second]).fillna(0)
     fired = table[["subject", "exercise", "band", "population", "score_total"]].merge(fired, on=["subject", "exercise"])
@@ -143,7 +163,7 @@ def main():
         part = fired[fired["exercise"] == int(exercise)]
         lines.append(f"===== Es{exercise}: {len(part)} executii, " +
                      ", ".join(f"{b} {n}" for b, n in part["band"].value_counts(sort=False).items()))
-        for rule in exercise_rules + config["general"]:
+        for rule in exercise_rules + general_rules(config, exercise):
             column = part[rule["id"]] if rule["id"] in part else pd.Series(0, index=part.index)
             rates = (column > 0).groupby(part["band"], observed=False).mean()
             rule_rates = " | ".join(f"{band}: {100 * rate:4.0f}%" for band, rate in rates.items())
@@ -152,7 +172,8 @@ def main():
             if rule in exercise_rules:
                 rule["fires_percent"] = {str(b): round(100 * r) for b, r in rates.items()}
                 good_rate, weak_rate = 100 * rates.iloc[-1], 100 * rates.iloc[0]
-                rule["enabled"] = bool(rule.get("keep") or (good_rate <= 10 and weak_rate >= max(2 * good_rate, 15)))
+                keep = rule.get("keep")  # true: pornită oricum, false: oprită oricum, lipsă: după cât de des sună
+                rule["enabled"] = keep if keep is not None else bool(good_rate <= 10 and weak_rate >= max(2 * good_rate, 15))
                 lines[-1] += "" if rule["enabled"] else "   -> scoasa"
         lines.append("")
     report = "\n".join(lines)

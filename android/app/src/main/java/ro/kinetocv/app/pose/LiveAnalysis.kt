@@ -220,11 +220,11 @@ class LiveAnalyzer(
     fun update(image: FloatArray?, world: FloatArray?, time: Double): LiveUpdate {
         val status = judgeFrame(image, world)
         var measures: Map<String, Double>? = null
-        if (status == FrameStatus.OK && world != null) {
+        if (status == FrameStatus.OK && world != null && image != null) {
             val xyz = DoubleArray(33 * 3) { world[(it / 3) * 4 + it % 3].toDouble() }
             val smooth = smoother.filter(xyz, time)
             val smoothWorld = FloatArray(Joints.VALUES) { i -> if (i % 4 == 3) world[i] else smooth[(i / 4) * 3 + i % 4].toFloat() }
-            measures = frameMeasures(smoothWorld, mirrored)
+            measures = frameMeasures(smoothWorld, mirrored) + imageMeasures(image)
         } else {
             smoother.reset() // ca în Python: un cadru respins repornește filtrul
         }

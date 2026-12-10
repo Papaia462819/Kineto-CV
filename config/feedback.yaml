@@ -1,28 +1,42 @@
 # Regulile de feedback live (fără legătură cu scorul clinic).
 #
 # Fiecare regulă se uită la o măsură (src/feedback.py: MEASURES) și spune un mesaj când e depășit pragul.
-#   kind: rep   - se verifică la finalul fiecărei repetări; sună dacă greșeala apare în 2 din ultimele 3 repetări
+#   kind: rep   - se verifică la finalul fiecărei repetări; sună dacă greșeala apare în rep_needed din ultimele 3
 #         hold  - se verifică continuu; sună dacă abaterea față de poziția de start ține cel puțin `hold_s` secunde
 #   stat (doar la rep):
 #         peak       - valoarea în vârful repetării
 #         min / max  - cea mai mică / mare valoare din repetare
+#         median     - valoarea obișnuită din repetare (nu o mișcă o scădere scurtă)
 #         range      - max - min în repetare
 #         both_sides - la mișcările stânga-dreapta: cât s-a dus în partea mai slabă (față de start)
 #         sides_diff - la mișcările stânga-dreapta: diferența dintre cele două părți
+#         range_ratio - cât s-a mișcat măsura față de cât s-a mișcat măsura din `over` (raportul celor două range)
 #   relative: valoarea se măsoară față de poziția de start (numărătoarea de 5 secunde)
 #   bad: low  - greșeala e o valoare prea mică (ex. brațul nu urcă destul)
 #        high - greșeala e o valoare prea mare (ex. bazinul se mișcă prea mult)
 #   percentile: pragul = această percentilă din execuțiile bune KIMORE (scor medic >= 40);
 #               scripts/calibrate_feedback.py îl calculează și scrie config/feedback.json
 #   priority: 1 = cel mai important (stabilitate), 3 = țintă; la egalitate se spune unul singur
+#   rep_needed (doar la rep): ca setarea de sus, dar doar pentru regula aceasta
+#   give_up_after (doar la rep): după ce mesajul e spus, câte repetări are persoana să corecteze; dacă toate sunt
+#               tot greșite, regula tace până la finalul sesiunii (persoana face cât poate)
+#   reminders: cu give_up_after, de câte ori se mai spune (după fiecare give_up_after repetări greșite) înainte să tacă
+#   once: true - se spune o singură dată și tace până când persoana se corectează („Bine, așa!”)
+#   relapse: id-ul unei reguli (ex. tired) - după corectare, dacă greșeala revine, se spune mesajul ei în locul corecturii
 #   keep: true - regula rămâne chiar dacă pe KIMORE nu deosebește execuțiile bune de cele slabe
+#         false - regula e oprită oricum
 #               (celelalte rămân doar dacă sună la cel mult 10% din execuțiile bune și clar mai des la cele slabe)
+#   threshold + hand_set: true - prag pus de mână, nu calibrat
 #
 # Precizia măsurii cu camera din față: mișcările spre cameră (axa z: aplecare, rotații) se văd mai slab.
 
-hold_s: 0.7          # cât trebuie să țină o abatere ca să conteze
-repeat_s: 6.0        # același mesaj nu se repetă mai des
-gap_s: 3.0           # între două mesaje oarecare (vocea nu se suprapune)
+# Mai repede decât la început (0,7 / 6 / 3 s), ca aplicația să răspundă imediat. În plus, după „Bine, așa!”, dacă
+# greșeala revine, mesajul se spune din nou imediat (vezi src/feedback.py).
+hold_s: 0.5          # cât trebuie să țină o abatere ca să conteze
+repeat_s: 4.0        # același mesaj nu se repetă mai des
+gap_s: 2.0           # între două mesaje oarecare (vocea nu se suprapune)
+rep_needed: 1        # după câte repetări greșite (din ultimele 3) sună o corectură de poziție; 1 = imediat după prima.
+                     # „Prea repede” și oboseala cer oricum 2 din 3: sunt tipare, nu o singură repetare.
 good_score: 40       # execuțiile KIMORE din care se calculează pragurile
 
 exercises:
@@ -32,7 +46,12 @@ exercises:
       measure: shoulder
       stat: peak
       bad: low
-      percentile: 5
+      # Unghiul braț–trunchi în vârful repetării. Prag pus pe telefon (sesiunea 38): repetări normale 149–174°,
+      # brațele ținute intenționat mai jos 127–137°. Cu 109° (percentila 2 KIMORE) suna abia la 89°.
+      # Pe KIMORE, după o repetare: p5 = 145°: slabi 71%, buni 21%; 140° e cam la fel.
+      threshold: 140.0
+      hand_set: true
+      keep: true
       priority: 3
       message: "Ridică brațele mai sus, deasupra capului."
     - id: elbows_straight
@@ -40,7 +59,11 @@ exercises:
       measure: elbow
       stat: peak
       bad: low
-      percentile: 5
+      # Cotul la vârful repetării. Prag pus pe telefon (sesiunea 38): coatele întinse 155–168°, îndoite intenționat
+      # 133–144°. Cu 131° (percentila 1 KIMORE) suna abia la 112°. Pe KIMORE, 138° e cam percentila 2: slabi 43%, buni 12%.
+      threshold: 138.0
+      hand_set: true
+      keep: true
       priority: 2
       message: "Ține coatele întinse."
     - id: arms_even
@@ -59,47 +82,38 @@ exercises:
       priority: 1
       message: "Ține spatele drept, nu te lăsa pe spate."
 
-  2:  # Înclinări laterale
-    - id: tilt_more
+  2:  # Înclinări laterale (brațele întinse deasupra capului)
+    # Două corecturi de poziție (cerute după filmări): brațele întinse și șoldurile pe loc. Scoase: „Înclină-te mai
+    # mult”, „Înclină-te la fel de mult în ambele părți” (graficul stânga–dreapta arată asta), „Ține brațele sus”,
+    # „Înclină-te lateral, nu în față” și vechea regulă a șoldurilor (față de glezne, care pe telefon se văd prost).
+    - id: arms_straight
       kind: rep
-      measure: tilt
-      stat: both_sides
-      relative: true
-      bad: low
-      percentile: 5
-      priority: 3
-      message: "Înclină-te mai mult."
-    - id: tilt_even
-      kind: rep
-      measure: tilt
-      stat: sides_diff
-      relative: true
-      bad: high
-      percentile: 95
-      priority: 2
-      message: "Înclină-te la fel de mult în ambele părți."
-    - id: arms_up
-      kind: rep
-      measure: shoulder
+      measure: elbow
       stat: min
       bad: low
-      percentile: 5
+      # Cel mai îndoit cot din repetare. Pe KIMORE se leagă clar de notele medicilor: mediana 118° la cei slabi,
+      # 145° la cei buni; corelație +0,51 cu scorul, +0,49 cu nota de control. Pragul e pus pe telefon (sesiunea 39):
+      # repetări corecte 149–158°, coatele îndoite 93–143°. Pe KIMORE coatele ies mai îndoite (persoana e mică în
+      # cadru), deci acolo același prag ar suna și la mulți dintre cei buni.
+      threshold: 140.0
+      hand_set: true
+      keep: true
       priority: 2
-      message: "Ține brațele sus."
+      message: "Ține brațele întinse deasupra capului."
     - id: hips_still
-      kind: hold
-      measure: pelvis_shift
-      relative: true
-      percentile: 95
+      kind: rep
+      measure: pelvis_x
+      over: shoulder_x
+      stat: range_ratio
+      bad: high
+      # Cât se mișcă bazinul lateral față de cât se mișcă umerii, în imagine. Pe KIMORE nu se leagă de note (−0,11),
+      # dar ca prag desparte parțial: la 1,0 sună la 14% din cei buni, 60% din cei medii, 23% din cei slabi.
+      # Pe telefon (sesiunea 39): repetări corecte 0,1–0,5; șoldurile mișcate 1,0–3,9.
+      threshold: 0.9
+      hand_set: true
+      keep: true
       priority: 1
-      message: "Ține șoldurile nemișcate."
-    - id: tilt_sideways
-      kind: hold
-      measure: lean
-      relative: true
-      percentile: 95
-      priority: 1
-      message: "Înclină-te lateral, nu în față."
+      message: "Ține șoldurile pe loc."
 
   3:  # Rotația trunchiului (bastonul în față, la nivelul umerilor)
     - id: rotate_more
@@ -121,9 +135,15 @@ exercises:
     - id: arms_shoulder_height
       kind: rep
       measure: wrist_height
-      stat: min
+      stat: median
       bad: low
-      percentile: 5
+      # Mâinile față de umeri (cm), mediana repetării: cel mai jos punct (stat min) coboară natural în timpul rotației,
+      # deci la o serie normală ieșea −15…−28 cm și nu se deosebea de brațele lăsate. Cu mediana, pe telefon:
+      # serii normale −2…−12 cm (sesiunile 22, 36); brațele lăsate intenționat −17…−37 cm (sesiunile 42, 36).
+      # Prag pus de mână: KIMORE nu ajută (repetările extreme ale celor buni sunt erori de detecție).
+      threshold: -14.0
+      hand_set: true
+      keep: true
       priority: 2
       message: "Ține brațele la nivelul umerilor."
     - id: arms_straight
@@ -151,17 +171,49 @@ exercises:
       percentile: 95
       priority: 1
       message: "Ține umerii nemișcați, rotește doar bazinul."
+    - id: shoulders_sway
+      kind: rep
+      measure: shoulder_x
+      over: pelvis_x
+      stat: range_ratio
+      bad: high
+      # Legănatul din umeri: cât se mișcă umerii lateral față de cât se mișcă bazinul, la fiecare repetare, măsurat în
+      # imagine (față de cameră), nu față de glezne: gleznele sunt prost estimate și se „mută” odată cu corpul.
+      # Pe KIMORE: mediana 0,35 la cei buni, 0,55 la cei slabi; corelație −0,40 cu nota de control (Kinect −0,46).
+      # Simulat pe KIMORE, cu 2 din 3 repetări: prag 0,8: slabi 15%, buni 8%. Cu rep_needed: 1 (după o repetare):
+      #   prag 0,8: slabi 62%, buni 19%   prag 1,2: slabi 46%, buni 12%   prag 1,5: slabi 46%, buni 8%
+      # Pe telefon: repetări corecte 0,0–0,3; legănat intenționat din umeri 0,8–7,7. Sesiunea 43: la repetarea 2
+      # (0,9) trebuia să sune; la 1,2 suna abia la 7,6 (repetarea 6).
+      # ASTA E PRAGUL DE MODIFICAT dacă sună prea des (mărește-l) sau prea rar (micșorează-l); apoi rulează
+      # python scripts/calibrate_feedback.py și reinstalează aplicația.
+      threshold: 0.85
+      hand_set: true
+      keep: true
+      priority: 1
+      message: "Nu te legăna din umeri, mișcă doar bazinul."
 
   5:  # Genuflexiuni (bastonul în față)
     - id: squat_deeper
       kind: rep
       measure: knee
-      stat: peak
+      stat: range
       bad: low
-      percentile: 5
+      # Amplitudinea genuflexiunii (cât s-au îndoit genunchii în repetare, ca în graficul „Amplitudinea”).
+      # Pacienții nu coboară destul (pe KIMORE: slabi 54°, buni 66°; corelație +0,40 cu nota PO), dar nici mulți
+      # dintre cei buni, deci nicio valoare nu-i desparte curat. Prag pus pe telefon: sesiunea 41 a început cu
+      # genuflexiuni de 51–71° și trebuia să sune; cele adânci au 100–120°.
+      threshold: 70.0
+      hand_set: true
+      # Se spune o singură dată și nu se repetă cât timp nu cobori mai jos (atâta poți). Când cobori: „Bine, așa!”.
+      # Dacă după aceea revii la genuflexiuni mici, nu se repetă corectura, ci se spune oboseala (regula tired).
+      once: true
+      relapse: tired
+      # 2 din 3, nu după prima: o singură repetare mică e adesea începutul sau finalul seriei (ridicarea de la final
+      # se numără ca o repetare mică).
+      rep_needed: 2
       priority: 3
-      keep: true  # în KIMORE toți coboară destul; la un utilizator nou mesajul rămâne util
-      message: "Coboară puțin mai mult."
+      keep: true
+      message: "Încearcă să cobori mai jos."
     - id: knees_even
       kind: rep
       measure: knee_diff
@@ -169,7 +221,14 @@ exercises:
       bad: high
       percentile: 95
       priority: 2
-      message: "Sprijină-te egal pe ambele picioare."
+      # Oprită: unghiul genunchiului depinde de adâncime (genunchii vin spre cameră), pe care MediaPipe o ghicește
+      # prost. Diferența stânga–dreapta e cam 9° și la sănătoși, și la pacienți; la o sesiune lăsată intenționat pe un
+      # picior a rămas 0–4°. Pe KIMORE trecea la limită criteriul și pornea sau se oprea după celelalte reguli.
+      keep: false
+      message: "Îndoaie ambii genunchi la fel."
+    # Fără regulă pentru înclinarea laterală a trunchiului (lăsarea pe un picior): camera o vede bine, dar în KIMORE
+    # nu apare decât la valori pe care le au și sănătoșii (cam 10° într-o parte, probabil camera puțin din lateral,
+    # care transformă aplecarea în față în înclinare). Un prag de 10° ar suna la fel de des la o cameră pusă strâmb.
     - id: knees_out
       kind: rep
       measure: knee_ratio
@@ -194,15 +253,31 @@ exercises:
       bad: high
       percentile: 95
       priority: 1
+      # Oprită: aplecarea în față depinde de adâncime, pe care camera din față o vede prost, și nu are legătură
+      # cu notele medicilor (Kinect +0,13, MediaPipe +0,05). Fără keep: false, pornea sau se oprea după cum
+      # se schimbau celelalte reguli (pe KIMORE, o execuție în plus sau în minus).
+      keep: false
       message: "Ține spatele cât mai drept."
 
 # Calibrată separat pe fiecare exercițiu: pragul = percentila 5 a duratei urcării (vale → vârf) la execuțiile bune,
-# dar cel mult max_threshold secunde.
+# dar cel mult max_threshold secunde (pacienții KIMORE sunt mai lenți decât un om sănătos care face exercițiul normal).
 too_fast:
   id: too_fast
   kind: too_fast
   percentile: 5
   max_threshold: 0.6
+  # Praguri puse de mână, în locul calibrării, unde calibrarea nu se potrivește:
+  # 2: „urcarea” e o trecere întreagă dintr-o parte în alta. Pe KIMORE, percentila 5 e 1,43 s și mediana 2,5 s,
+  #    dar plafonul de 0,6 s prindea doar mișcările foarte rapide. 1,0 s prinde grăbirea, dar nu sună
+  #    la un ritm normal (pe telefon, cam 1,2–1,5 s).
+  # 3: tot o trecere dintr-o parte în alta, dar percentila 5 (0,17 s) vine din „repetări” false de câteva cadre
+  #    (rotația se măsoară zgomotos). 0,7 s = percentila 25 la execuțiile bune; pe telefon, ritmul normal e 0,8–1,4 s.
+  threshold_by_exercise: {2: 1.0, 3: 0.7}
+  # Reguli altfel decât restul, tot puse de mână:
+  # 5: la genuflexiuni contează viteza coborârii (grade pe secundă), nu durata ei: o coborâre adâncă „în picaj”
+  #    durează cât una mică și controlată. Pe telefon: coborâri normale 40–133°/s, în picaj (sesiunea 40) 163–236°/s.
+  overrides:
+    5: {stat: speed, threshold: 150.0, message: "Coboară mai încet, controlat."}
   priority: 2
   keep: true
   message: "Mișcă-te mai încet, controlat."
@@ -216,6 +291,10 @@ general:
     message: "Continuă exercițiul."
   - id: tired
     kind: fatigue
-    threshold: 0.6      # amplitudinea repetării față de media primelor 3
+    threshold: 0.6      # amplitudinea repetării față de media primelor after_reps
+    after_reps: 7       # oboseala = scădere după o serie bună: abia după 7 repetări, nu la un început mai slab
+    # Nu la rotația bazinului: acolo amplitudinea e înclinarea trunchiului, care crește și când te legeni din umeri;
+    # când corectezi legănatul, scade și ar părea oboseală (sesiunea 43, repetarea 9 și finalul).
+    except: [4]
     priority: 3
     message: "Dacă obosești, ia o pauză."
