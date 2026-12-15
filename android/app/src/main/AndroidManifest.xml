@@ -4,6 +4,16 @@
     <uses-feature android:name="android.hardware.camera.any" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Ca vocea să știe dacă e internet (vocea neurală Google vine din rețea). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- De la Android 11, aplicația vede motoarele de voce (text-în-vorbire) doar dacă le declară aici;
+         fără asta, vocea nu pornește deloc și nu apare nicio eroare. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <!-- usesCleartextTraffic: prototipul vorbește cu laptopul prin HTTP în rețeaua locală. Cu date reale: HTTPS. -->
     <application

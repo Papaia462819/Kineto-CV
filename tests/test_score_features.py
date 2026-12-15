@@ -101,16 +101,17 @@ def test_exercise_1_chart_shows_which_arm_went_higher():
     assert repetition_summary(table, exercise=1, fps=FPS)["rep__asymmetry"] == pytest.approx(20, rel=0.1)  # modelul
 
 
-def test_exercise_2_chart_shows_which_side_you_tilted_more():
+def test_exercise_2_chart_shows_how_far_you_tilted_to_each_side():
     table = angles_with_reps([1] * 4, period_s=3.0)
     t = np.arange(len(table)) / FPS
     phase = np.sin(2 * np.pi * (t - 1.0) / 3.0) * (t >= 1.0)  # stânga, apoi dreapta, după o secundă în picioare
-    left, right = np.where(t < 7.0, 20.0, 12.0), 12.0  # primele repetări: 20° stânga, 12° dreapta; apoi la fel
-    table["trunk_tilt"] = 2.0 + np.where(phase > 0, left, right) * phase  # stă puțin strâmb și în picioare (2°)
+    left = np.where(t < 7.0, 20.0, 12.0)  # primele repetări: 20° stânga, 12° dreapta; apoi la fel
+    table["trunk_tilt"] = 2.0 + np.where(phase > 0, left, 12.0) * phase  # stă puțin strâmb și în picioare (2°)
     details = repetition_details(table, exercise=2, fps=FPS)
     assert len(details) >= 3
-    assert details[0]["side_lean"] == pytest.approx(8, abs=1.5)  # 20 − 12: mai mult spre stânga
-    assert details[-1]["side_lean"] == pytest.approx(0, abs=1.5)
+    assert details[0]["reach_left"] == pytest.approx(20, abs=1.5) and details[0]["reach_right"] == pytest.approx(12, abs=1.5)
+    assert details[-1]["reach_left"] == pytest.approx(12, abs=1.5) and details[-1]["reach_right"] == pytest.approx(12, abs=1.5)
+    assert all(d["side_lean"] is None for d in details)  # graficul cu o bară nu mai e la exercițiul 2
 
 
 def test_exercise_3_chart_shows_arm_height_and_turn_to_each_side():
@@ -121,7 +122,7 @@ def test_exercise_3_chart_shows_arm_height_and_turn_to_each_side():
     table["wrist_height"] = -10.0 - 2.0 * t  # mâinile coboară încet
     details = repetition_details(table, exercise=3, fps=FPS)
     assert len(details) >= 3
-    assert details[0]["turn_left"] == pytest.approx(60, abs=2) and details[0]["turn_right"] == pytest.approx(40, abs=2)
+    assert details[0]["reach_left"] == pytest.approx(60, abs=2) and details[0]["reach_right"] == pytest.approx(40, abs=2)
     heights = [d["arm_height"] for d in details]
     assert heights == sorted(heights, reverse=True) and heights[-1] < -20  # au căzut în timp
     assert all(d["compensation"] is None and d["side_lean"] is None for d in details)

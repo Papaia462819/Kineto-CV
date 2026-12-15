@@ -33,20 +33,19 @@ COMPENSATION_ANGLE = {1: "trunk_lean", 2: "trunk_lean", 3: "pelvis_rotation", 4:
 # La exercițiul 5, aplecarea în față, ca la exercițiul 1: e o greșeală reală la pacienți, chiar dacă depinde de
 # adâncime, pe care camera din față o vede mai slab (pe KIMORE nu se leagă de note: Kinect +0,13, MediaPipe +0,05).
 DISPLAY_COMPENSATION_ANGLE = {**COMPENSATION_ANGLE, 3: None, 4: "shoulder_rotation"}
-# La exercițiul 3 graficul arată în schimb cât de jos au stat mâinile față de umeri (ARM_HEIGHT) și cât te-ai rotit
-# spre fiecare parte (TURN_SIDES), din poziția de start.
+# La exercițiul 3 graficul arată în schimb cât de jos au stat mâinile față de umeri (ARM_HEIGHT).
 ARM_HEIGHT = {3}
-TURN_SIDES = {3}
+# Graficul cu două bare pe repetare: cât te-ai dus din poziția de start spre stânga (în sus) și spre dreapta (în jos),
+# în grade, pe unghiul din dicționar: 2 = înclinarea laterală, 3 = rotația umerilor (pozitiv = spre stânga persoanei).
+REACH_SIDES = {2: "trunk_tilt", 3: "shoulder_rotation"}
 # Graficul stânga–dreapta (o bară pe repetare, în sus = stânga persoanei, în jos = dreapta):
 # 1: care braț a urcat mai mult (amplitudinea brațului stâng minus a celui drept). Pe telefon, de obicei stângul cu
 #    10–20° mai mult; poate fi și poziția camerei.
-# 2 și 5, din înclinarea laterală a trunchiului, care se vede în planul imaginii, unde camera măsoară bine:
-# 2: în ce parte te-ai înclinat mai mult (cât spre stânga minus cât spre dreapta, față de poziția de start).
-#    Pe telefon, la seriile normale, −7…+7°.
 # 5: pe ce picior te-ai lăsat (înclinarea jos, față de cât stătea în picioare). Pe telefon: 1–3° la repetările normale,
 #    15–26° lăsat intenționat pe piciorul drept. În KIMORE aproape nimeni nu se înclină (mediana 2–3°).
 # Graficele doar descriu; pe KIMORE nu se leagă de notele medicilor.
-SIDE_LEAN = {1, 2, 5}
+# (La exercițiul 2, stânga–dreapta e graficul cu două bare: REACH_SIDES.)
+SIDE_LEAN = {1, 5}
 # Perechea stânga/dreapta pentru simetrie, unde exercițiul o are.
 SYMMETRY_PAIR = {1: ("shoulder_L", "shoulder_R"), 5: ("knee_flexion_L", "knee_flexion_R")}
 # Unde graficul arată simetria fără semn (asymmetry). Nicăieri acum: la exercițiul 1 o arată graficul cu semn (SIDE_LEAN),

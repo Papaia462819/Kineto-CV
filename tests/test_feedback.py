@@ -166,6 +166,15 @@ def test_once_is_not_repeated_until_fixed_then_praise_then_fatigue_on_relapse():
     assert never_fixed == [(6.0, DEEPER["message"])]  # nu se repetă dacă nu se corectează
 
 
+def test_fatigue_is_said_once_even_after_several_relapses():
+    deeper = {**DEEPER, "once": True, "relapse": "tired"}
+    deeper.pop("give_up_after")
+    tired = {**TIRED, "once": True}
+    peaks = [35, 35, 60, 60, 35, 35, 60, 60, 35, 35, 60, 60]  # corectat și revenit de două ori
+    said, _ = run_reps(FeedbackEngine([deeper, tired], SETTINGS), peaks, measure="knee", low=0.0)
+    assert said == [(6.0, DEEPER["message"]), (12.0, GOOD_JOB), (18.0, TIRED["message"]), (24.0, GOOD_JOB)]
+
+
 def test_hold_rule_needs_the_deviation_to_last():
     engine = FeedbackEngine([HIPS], SETTINGS)
     engine.set_baseline([measures(pelvis_shift=5.0)] * 10)  # bazinul stă natural deplasat: acesta e „normalul”

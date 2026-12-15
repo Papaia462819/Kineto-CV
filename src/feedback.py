@@ -265,6 +265,12 @@ class FeedbackEngine:
                 # S-a corectat, apoi a revenit: nu repetăm corectura, spunem mesajul regulii relapse (oboseala).
                 other = next((r for r in self.rules if r["id"] == rule["relapse"]), None)
                 if other is not None:
+                    if other.get("once") and other["id"] in self._silenced:
+                        # Oboseala s-a spus deja o dată: nu o repetăm; regula așteaptă în tăcere corectarea.
+                        self._fixed.discard(rule["id"])
+                        self._silenced.add(rule["id"])
+                        self._corrected.add(rule["id"])
+                        return []
                     return [{**other, "priority": rule["priority"], "after": rule["id"]}]
             return [rule]
         if rule["id"] in self._corrected and not any(list(recent)[-2:]) and len(recent) >= 2:

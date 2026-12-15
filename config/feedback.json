@@ -21,6 +21,7 @@
       "except": [
         4
       ],
+      "once": true,
       "priority": 3,
       "message": "Dacă obosești, ia o pauză."
     }
@@ -37,6 +38,8 @@
         "hand_set": true,
         "keep": true,
         "priority": 3,
+        "once": true,
+        "relapse": "tired",
         "message": "Ridică brațele mai sus, deasupra capului.",
         "fires_percent": {
           "slab (<30)": 43,
@@ -55,6 +58,8 @@
         "hand_set": true,
         "keep": true,
         "priority": 2,
+        "once": true,
+        "relapse": "tired",
         "message": "Ține coatele întinse.",
         "fires_percent": {
           "slab (<30)": 43,
@@ -75,7 +80,7 @@
         "threshold": 19.67,
         "calibrated_on": 248,
         "fires_percent": {
-          "slab (<30)": 14,
+          "slab (<30)": 29,
           "mediu": 40,
           "bun (>=40)": 14
         },
@@ -127,10 +132,12 @@
         "hand_set": true,
         "keep": true,
         "priority": 2,
+        "once": true,
+        "relapse": "tired",
         "message": "Ține brațele întinse deasupra capului.",
         "fires_percent": {
           "slab (<30)": 100,
-          "mediu": 60,
+          "mediu": 70,
           "bun (>=40)": 76
         },
         "enabled": true
@@ -146,6 +153,8 @@
         "hand_set": true,
         "keep": true,
         "priority": 1,
+        "once": true,
+        "relapse": "tired",
         "message": "Ține șoldurile pe loc.",
         "fires_percent": {
           "slab (<30)": 31,
@@ -217,6 +226,8 @@
         "hand_set": true,
         "keep": true,
         "priority": 2,
+        "once": true,
+        "relapse": "tired",
         "message": "Ține brațele la nivelul umerilor.",
         "fires_percent": {
           "slab (<30)": 67,
@@ -306,6 +317,8 @@
         "hand_set": true,
         "keep": true,
         "priority": 1,
+        "once": true,
+        "relapse": "tired",
         "message": "Nu te legăna din umeri, mișcă doar bazinul.",
         "fires_percent": {
           "slab (<30)": 62,
@@ -326,7 +339,7 @@
         "calibrated_on": 265,
         "fires_percent": {
           "slab (<30)": 0,
-          "mediu": 0,
+          "mediu": 6,
           "bun (>=40)": 0
         },
         "enabled": true

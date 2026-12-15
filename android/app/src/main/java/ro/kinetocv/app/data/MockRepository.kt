@@ -187,14 +187,14 @@ class MockRepository {
                 asymmetry = asymmetry?.let { round((it * (1.2 - 0.4 * quality) + noise(3.0)).coerceAtLeast(0.5)) },
                 sideLean = when (r.exercise) { // grade, + = stânga; obosit: se lasă/înclină mai mult spre o parte
                     1 -> round(6 + noise(5.0) + 10 * tired)
-                    2 -> round(noise(4.0) - 12 * tired)
                     5 -> round(noise(3.0) - 14 * tired)
                     else -> null
                 },
                 // Rotația trunchiului: obosit, mâinile cad și rotația spre dreapta scade.
                 armHeight = if (r.exercise == 3) round(-6 - 14 * tired + noise(2.0)) else null,
-                turnLeft = if (r.exercise == 3) round(r.rom / 2 + noise(6.0)) else null,
-                turnRight = if (r.exercise == 3) round(r.rom / 2 * (1 - 0.4 * tired) + noise(6.0)) else null,
+                // Înclinări și rotație: cât s-a dus spre fiecare parte; obosit, partea dreaptă scade.
+                reachLeft = if (r.exercise in setOf(2, 3)) round(r.rom / 2 + noise(r.rom * 0.06)) else null,
+                reachRight = if (r.exercise in setOf(2, 3)) round(r.rom / 2 * (1 - 0.4 * tired) + noise(r.rom * 0.06)) else null,
             )
         }
     }

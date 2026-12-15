@@ -302,7 +302,15 @@ class FeedbackEngine(rules: List<Rule>, private val settings: FeedbackSettings) 
         if (wrong) {
             if (rule.id in silenced || last.count { it } < needed) return null // once: nu se repetă până la corectare
             if (rule.id in fixed && rule.relapse != null) { // s-a corectat, apoi a revenit: oboseala, nu corectura
-                rules.firstOrNull { it.id == rule.relapse }?.let { return Alert(it, it.message, rule.priority, after = rule.id) }
+                rules.firstOrNull { it.id == rule.relapse }?.let { other ->
+                    if (other.once && other.id in silenced) { // oboseala s-a spus deja: regula așteaptă în tăcere corectarea
+                        fixed.remove(rule.id)
+                        silenced.add(rule.id)
+                        corrected.add(rule.id)
+                        return null
+                    }
+                    return Alert(other, other.message, rule.priority, after = rule.id)
+                }
             }
             return Alert(rule)
         }

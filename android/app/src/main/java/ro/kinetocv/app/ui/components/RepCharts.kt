@@ -115,7 +115,7 @@ private fun metricsFor(exercise: Int): List<RepMetric> {
     val seconds: (Double) -> String = { String.format(romanian, if (it % 1.0 == 0.0) "%.0f s" else "%.1f s", it) }
     // La exercițiul 3 nu arătăm compensarea (nici la sesiunile vechi, care o au de la server; vezi src/features.py:
     // DISPLAY_COMPENSATION_ANGLE): cu camera în față, bazinul se rotește odată cu umerii și nicio măsură nu ține cu
-    // nota medicilor. În locul ei: mâinile față de umeri și rotația spre fiecare parte (armTurnMetrics).
+    // nota medicilor. În locul ei: mâinile față de umeri (armMetric) și rotația spre fiecare parte (reachMetric).
     // La 5, aplecarea în față se vede mai slab (depinde de adâncime), dar e o greșeală reală la pacienți.
     val compensated = when (exercise) {
         3 -> null
@@ -149,38 +149,46 @@ private fun metricsFor(exercise: Int): List<RepMetric> {
             )
         },
         sideMetric(exercise, degrees),
-    ) + armTurnMetrics(exercise, degrees)
+    ) + listOfNotNull(armMetric(exercise), reachMetric(exercise, degrees))
+}
+
+/** Rotația trunchiului: cât de jos au stat mâinile față de umeri la fiecare repetare (au căzut în timp?). */
+private fun armMetric(exercise: Int): RepMetric? {
+    if (exercise != 3) return null
+    val cm: (Double) -> String = { String.format(romanian, "%.0f cm", it) }
+    return RepMetric(
+        "Mâinile față de umeri", Icons.Rounded.PanTool,
+        "Cât de jos au stat mâinile (bastonul) sub nivelul umerilor la fiecare repetare. Mai puțin e mai bine.",
+        Better.Lower, { d -> d.armHeight?.let { -it } }, cm,
+        { v, _ -> if (v <= 0) "la nivelul umerilor" else "${cm(v)} sub umeri" }, "media seriei", ::average,
+        Trend("Spre final, mâinile au coborât: poate fi oboseală.", "Spre final, mâinile au urcat.",
+            "Mâinile au stat la aceeași înălțime pe toată seria.",
+            "Mâinile au fost mai jos la", "Mâinile au fost mai sus la",
+            notableAbs = 4.0, notableRel = 0.3),
+    )
 }
 
 /**
- * Rotația trunchiului: cât de jos au stat mâinile față de umeri (au căzut în timp?) și cât te-ai rotit spre fiecare
- * parte, din poziția de start (o bară în sus spre stânga și una în jos spre dreapta, la fiecare repetare).
+ * Cât te-ai dus spre fiecare parte din poziția de start: la fiecare repetare, o bară în sus spre stânga și una în jos
+ * spre dreapta (reachLeft / reachRight de la server). Același grafic la înclinări (2) și la rotația trunchiului (3).
+ * Propoziția spune doar încotro te-ai dus în general mai mult (diferența mediilor peste notable), sau aproximativ egal.
  */
-private fun armTurnMetrics(exercise: Int, degrees: (Double) -> String): List<RepMetric> {
-    if (exercise != 3) return emptyList()
-    val cm: (Double) -> String = { String.format(romanian, "%.0f cm", it) }
-    return listOf(
-        RepMetric(
-            "Mâinile față de umeri", Icons.Rounded.PanTool,
-            "Cât de jos au stat mâinile (bastonul) sub nivelul umerilor la fiecare repetare. Mai puțin e mai bine.",
-            Better.Lower, { d -> d.armHeight?.let { -it } }, cm,
-            { v, _ -> if (v <= 0) "la nivelul umerilor" else "${cm(v)} sub umeri" }, "media seriei", ::average,
-            Trend("Spre final, mâinile au coborât: poate fi oboseală.", "Spre final, mâinile au urcat.",
-                "Mâinile au stat la aceeași înălțime pe toată seria.",
-                "Mâinile au fost mai jos la", "Mâinile au fost mai sus la",
-                notableAbs = 4.0, notableRel = 0.3),
-        ),
-        RepMetric(
-            "Rotația spre fiecare parte", Icons.Rounded.SyncAlt,
-            "Cât te-ai rotit din poziția de start: bara în sus spre stânga, bara în jos spre dreapta. Ideal, la fel de mult.",
-            Better.Neither, { it.turnLeft }, degrees, { v, _ -> degrees(v) }, "poziția de start", { 0.0 },
-            // 10°: diferența dintre medii de la care spunem că o parte a fost mai mare.
-            Trend("", "", "Te-ai rotit aproximativ la fel în ambele părți.",
-                "Te-ai rotit în general mai mult spre stânga.", "Te-ai rotit în general mai mult spre dreapta.",
-                notableAbs = 10.0, notableRel = 0.0),
-            sides = "stânga" to "dreapta", below = { it.turnRight },
-        ),
+private fun reachMetric(exercise: Int, degrees: (Double) -> String): RepMetric? {
+    fun metric(title: String, icon: ImageVector, did: String, notable: Double) = RepMetric(
+        "$title spre fiecare parte", icon,
+        "Cât te-ai $did din poziția de start: bara în sus spre stânga, bara în jos spre dreapta. Ideal, la fel de mult.",
+        Better.Neither, { it.reachLeft }, degrees, { v, _ -> degrees(v) }, "poziția de start", { 0.0 },
+        Trend("", "", "Te-ai $did aproximativ la fel în ambele părți.",
+            "Te-ai $did în general mai mult spre stânga.", "Te-ai $did în general mai mult spre dreapta.",
+            notableAbs = notable, notableRel = 0.0),
+        sides = "stânga" to "dreapta", below = { it.reachRight },
     )
+    return when (exercise) {
+        // 5°: la înclinări, fiecare parte are cam 15–25°; la rotație, 40–70°, deci 10°.
+        2 -> metric("Înclinarea", Icons.Rounded.Balance, "înclinat", 5.0)
+        3 -> metric("Rotația", Icons.Rounded.SyncAlt, "rotit", 10.0)
+        else -> null
+    }
 }
 
 /**
@@ -208,12 +216,6 @@ private fun sideMetric(exercise: Int, degrees: (Double) -> String): RepMetric? {
             "a urcat mai mult; în jos: dreptul.", "aproape la fel de sus", "stângul a urcat mai mult", "dreptul a urcat mai mult",
             "brațele la fel de sus", Triple("Brațele au urcat aproximativ la fel.", "Ai compensat cu brațul stâng: " +
                 "în general a urcat mai mult.", "Ai compensat cu brațul drept: în general a urcat mai mult."), "stâng" to "drept")
-        2 -> metric("În ce parte te-ai înclinat mai mult", "Cât te-ai înclinat spre stânga față de spre dreapta. " +
-            "Bara în sus: mai mult spre stânga; în jos: mai mult spre dreapta.", "aproape la fel în ambele părți",
-            "mai mult spre stânga", "mai mult spre dreapta", "la fel în ambele părți",
-            Triple("Te-ai înclinat aproximativ la fel în ambele părți.", "Ai compensat spre stânga: în general te-ai " +
-                "înclinat mai mult într-acolo.", "Ai compensat spre dreapta: în general te-ai înclinat mai mult într-acolo."),
-            "stânga" to "dreapta")
         5 -> metric("Pe ce picior te-ai lăsat", "Cât s-a înclinat trunchiul jos, spre un picior. Bara în sus: spre " +
             "piciorul stâng; în jos: spre cel drept.", "aproape egal pe ambele picioare", "spre piciorul stâng",
             "spre piciorul drept", "sprijin egal pe ambele picioare",

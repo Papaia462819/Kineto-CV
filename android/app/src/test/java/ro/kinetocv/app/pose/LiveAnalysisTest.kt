@@ -151,6 +151,18 @@ class LiveAnalysisTest {
         assertEquals(listOf("jos", FeedbackEngine.GOOD_JOB, "pauza", FeedbackEngine.GOOD_JOB),
             said(small + listOf(60.0, 60.0, 35.0, 35.0, 35.0, 60.0, 60.0, 60.0)))
         assertEquals(listOf("jos"), said(List(12) { 35.0 }))
+        // Cu oboseala „o singură dată”: la a doua revenire nu se mai spune nimic.
+        val tiredOnce = parseRule(JSONObject("""{"id":"tired","kind":"fatigue","threshold":0.6,"after_reps":100,"once":true,
+            "priority":3,"message":"pauza"}"""))
+        val engine = FeedbackEngine(listOf(deeper, tiredOnce), FeedbackSettings(0.7, 6.0, 3.0))
+        val messages = ArrayList<String>()
+        var t = 0.0
+        for (peak in listOf(35.0, 35.0, 60.0, 60.0, 35.0, 35.0, 60.0, 60.0, 35.0, 35.0, 60.0, 60.0)) for (k in 0 until 90) {
+            val rep = if (k == 0 && t > 0) RepTimes(t - 3 + 1 / 30.0, t - 1.5, t, peak) else null
+            engine.update(t, mapOf("knee" to peak * kotlin.math.sin(Math.PI * k / 90)), rep)?.let(messages::add)
+            t += 1 / 30.0
+        }
+        assertEquals(listOf("jos", FeedbackEngine.GOOD_JOB, "pauza", FeedbackEngine.GOOD_JOB), messages)
     }
 
     @Test

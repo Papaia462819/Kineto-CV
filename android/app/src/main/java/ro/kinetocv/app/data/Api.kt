@@ -22,13 +22,14 @@ data class Patient(
  * Măsurile unei repetări, calculate pe server (src/execution_features.py: repetition_details).
  * rom = amplitudinea (grade), upS/downS = timpul până la vârful unghiului principal și înapoi (s; ce înseamnă
  * la fiecare exercițiu: tempoMetrics din RepCharts.kt), jerk = netezimea (mai mic = mai lin; nu se afișează, vezi RepCharts.kt),
- * compensation și asymmetry în grade; sideLean = graficul stânga–dreapta la exercițiile 1, 2, 5 (grade, pozitiv = stânga);
- * armHeight = mâinile față de umeri la exercițiul 3 (cm, negativ = sub umeri); turnLeft / turnRight = cât s-a rotit spre
- * fiecare parte la exercițiul 3 (grade). Lipsesc la celelalte exerciții și la sesiunile vechi.
+ * compensation și asymmetry în grade; sideLean = graficul stânga–dreapta cu o bară, la exercițiile 1 și 5 (grade,
+ * pozitiv = stânga); armHeight = mâinile față de umeri la exercițiul 3 (cm, negativ = sub umeri); reachLeft / reachRight =
+ * cât s-a dus spre fiecare parte din poziția de start, la exercițiile 2 (înclinare) și 3 (rotație), în grade.
+ * Lipsesc la celelalte exerciții și la sesiunile vechi.
  */
 data class RepDetail(
     val rom: Double?, val upS: Double?, val downS: Double?, val jerk: Double?, val compensation: Double?, val asymmetry: Double?,
-    val sideLean: Double? = null, val armHeight: Double? = null, val turnLeft: Double? = null, val turnRight: Double? = null,
+    val sideLean: Double? = null, val armHeight: Double? = null, val reachLeft: Double? = null, val reachRight: Double? = null,
 )
 
 data class Session(
@@ -162,7 +163,7 @@ class Api(private val settings: Settings) {
         repDetails = o.optJSONArray("rep_details")?.objects()?.map {
             RepDetail(it.doubleOrNull("rom"), it.doubleOrNull("up_s"), it.doubleOrNull("down_s"), it.doubleOrNull("jerk"),
                 it.doubleOrNull("compensation"), it.doubleOrNull("asymmetry"), it.doubleOrNull("side_lean"),
-                it.doubleOrNull("arm_height"), it.doubleOrNull("turn_left"), it.doubleOrNull("turn_right"))
+                it.doubleOrNull("arm_height"), it.doubleOrNull("reach_left"), it.doubleOrNull("reach_right"))
         } ?: emptyList(),
     )
 

@@ -30,8 +30,9 @@
 #
 # Precizia măsurii cu camera din față: mișcările spre cameră (axa z: aplecare, rotații) se văd mai slab.
 
-# Mai repede decât la început (0,7 / 6 / 3 s), ca aplicația să răspundă imediat. În plus, după „Bine, așa!”, dacă
-# greșeala revine, mesajul se spune din nou imediat (vezi src/feedback.py).
+# Mai repede decât la început (0,7 / 6 / 3 s), ca aplicația să răspundă imediat. Corecturile de poziție au once și
+# relapse: fiecare se spune o dată, tace până te corectezi („Bine, așa!”), iar dacă greșeala revine după aceea se spune
+# „Dacă obosești, ia o pauză.”, nu din nou corectura (vezi src/feedback.py).
 hold_s: 0.5          # cât trebuie să țină o abatere ca să conteze
 repeat_s: 4.0        # același mesaj nu se repetă mai des
 gap_s: 2.0           # între două mesaje oarecare (vocea nu se suprapune)
@@ -53,6 +54,8 @@ exercises:
       hand_set: true
       keep: true
       priority: 3
+      once: true          # o singură dată; tace până te corectezi („Bine, așa!”)
+      relapse: tired      # după corectare, dacă greșeala revine: „Dacă obosești, ia o pauză.”
       message: "Ridică brațele mai sus, deasupra capului."
     - id: elbows_straight
       kind: rep
@@ -65,6 +68,8 @@ exercises:
       hand_set: true
       keep: true
       priority: 2
+      once: true          # o singură dată; tace până te corectezi („Bine, așa!”)
+      relapse: tired      # după corectare, dacă greșeala revine: „Dacă obosești, ia o pauză.”
       message: "Ține coatele întinse."
     - id: arms_even
       kind: rep
@@ -99,6 +104,8 @@ exercises:
       hand_set: true
       keep: true
       priority: 2
+      once: true          # o singură dată; tace până te corectezi („Bine, așa!”)
+      relapse: tired      # după corectare, dacă greșeala revine: „Dacă obosești, ia o pauză.”
       message: "Ține brațele întinse deasupra capului."
     - id: hips_still
       kind: rep
@@ -113,6 +120,8 @@ exercises:
       hand_set: true
       keep: true
       priority: 1
+      once: true          # o singură dată; tace până te corectezi („Bine, așa!”)
+      relapse: tired      # după corectare, dacă greșeala revine: „Dacă obosești, ia o pauză.”
       message: "Ține șoldurile pe loc."
 
   3:  # Rotația trunchiului (bastonul în față, la nivelul umerilor)
@@ -145,6 +154,8 @@ exercises:
       hand_set: true
       keep: true
       priority: 2
+      once: true          # o singură dată; tace până te corectezi („Bine, așa!”)
+      relapse: tired      # după corectare, dacă greșeala revine: „Dacă obosești, ia o pauză.”
       message: "Ține brațele la nivelul umerilor."
     - id: arms_straight
       kind: rep
@@ -190,6 +201,8 @@ exercises:
       hand_set: true
       keep: true
       priority: 1
+      once: true          # o singură dată; tace până te corectezi („Bine, așa!”)
+      relapse: tired      # aici nu există oboseala (except: [4]), deci la revenire se spune o dată corectura
       message: "Nu te legăna din umeri, mișcă doar bazinul."
 
   5:  # Genuflexiuni (bastonul în față)
@@ -296,5 +309,7 @@ general:
     # Nu la rotația bazinului: acolo amplitudinea e înclinarea trunchiului, care crește și când te legeni din umeri;
     # când corectezi legănatul, scade și ar părea oboseală (sesiunea 43, repetarea 9 și finalul).
     except: [4]
+    once: true          # o singură dată (nu în buclă cât timp amplitudinea rămâne mică); se mai spune doar
+                        # în locul unei corecturi care revine după „Bine, așa!” (relapse)
     priority: 3
     message: "Dacă obosești, ia o pauză."

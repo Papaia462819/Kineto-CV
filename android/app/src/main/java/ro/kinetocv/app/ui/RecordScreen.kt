@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -91,7 +90,6 @@ import ro.kinetocv.app.pose.PoseFrame
 import ro.kinetocv.app.pose.PoseTracker
 import ro.kinetocv.app.pose.Recorder
 import ro.kinetocv.app.pose.judgeFrame
-import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.min
 
@@ -155,19 +153,11 @@ class RecordController(
     private val rulesJson = context.assets.open("feedback.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
     private var summary: Map<String, Int> = emptyMap()
 
-    // Vocea: pacientul stă la 2–3 m de telefon și nu poate citi ecranul, deci mesajele se și spun.
-    private var voiceReady = false
-    private val voice: TextToSpeech = TextToSpeech(context) { status ->
-        if (status == TextToSpeech.SUCCESS) {
-            val romanian = voice.setLanguage(Locale.forLanguageTag("ro-RO"))
-            voiceReady = romanian != TextToSpeech.LANG_MISSING_DATA && romanian != TextToSpeech.LANG_NOT_SUPPORTED
-            if (!voiceReady && voiceOn) main.post { error = "Vocea în română nu e instalată: mesajele apar doar pe ecran." }
-        }
-    }
+    // Vocea: pacientul stă la 2–3 m de telefon și nu poate citi ecranul, deci mesajele se și spun (vezi Speaker).
+    private val voice = Speaker(context, voiceOn) { message -> main.post { error = message } }
+    val voiceInfo: String? get() = voice.info
 
-    private fun say(text: String) {
-        if (voiceReady && voiceOn) voice.speak(text, TextToSpeech.QUEUE_FLUSH, null, text)
-    }
+    private fun say(text: String) = voice.say(text)
 
     fun start() {
         error = null
@@ -252,7 +242,7 @@ class RecordController(
 
     override fun close() {
         recorder = null
-        voice.shutdown()
+        voice.close()
         // Pe același fir cu analiza: modelul se închide abia după ultimul cadru aflat în lucru.
         executor.execute { tracker.close() }
         executor.shutdown()
@@ -399,6 +389,7 @@ private fun LivePanel(controller: RecordController) {
                     color = if (ui.status == FrameStatus.OK) Color(0xFF8BE28B) else Color(0xFFFFB74D))
                 Text("Roșu = partea ta stângă. Dacă ridici mâna stângă și se mișcă punctele albastre, apasă „Oglindă”.",
                     color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                controller.voiceInfo?.let { Text(it, color = Color.LightGray, style = MaterialTheme.typography.bodySmall) }
             }
             Phase.Recording -> {
                 Text("Înregistrez · %.0f s".format(ui.seconds), color = Color(0xFFFF8A80))
